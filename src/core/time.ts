@@ -1,3 +1,4 @@
+import {locale} from '../i18n/language.js';
 export type DateParts={year:number;month:number;day:number;hour:number;minute:number;second:number};
 
 export function userTimeZone():string{
@@ -33,7 +34,7 @@ export function localDateTimeToUtc(localValue:string,timeZone:string):string{
 
 export function formatInstant(iso:string,timeZone:string,options?:Intl.DateTimeFormatOptions):string{
   const date=new Date(iso); if(Number.isNaN(date.getTime()))throw new Error('Некорректный ISO instant');
-  return new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone,...options}).format(date);
+  return new Intl.DateTimeFormat(locale(),{dateStyle:'medium',timeStyle:'short',timeZone,...options}).format(date);
 }
 
 export function localParts(iso:string,timeZone:string):DateParts{return parts(new Date(iso),timeZone);}

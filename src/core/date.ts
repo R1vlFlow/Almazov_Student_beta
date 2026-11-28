@@ -1,6 +1,7 @@
+import {locale} from '../i18n/language.js';
 export function parseISODate(date:string):Date{const [y,m,d]=date.split('-').map(Number);return new Date(Date.UTC(y!,m!-1,d));}
-export function formatDateRu(date:string):string{return new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'short'}).format(parseISODate(date)).replace(' г.','');}
-export function longDateRu(date:string):string{return new Intl.DateTimeFormat('ru-RU',{weekday:'long',day:'numeric',month:'long'}).format(parseISODate(date));}
+export function formatDateRu(date:string):string{return new Intl.DateTimeFormat(locale(),{day:'2-digit',month:'short'}).format(parseISODate(date)).replace(' г.','');}
+export function longDateRu(date:string):string{return new Intl.DateTimeFormat(locale(),{weekday:'long',day:'numeric',month:'long'}).format(parseISODate(date));}
 export function weekdayIndex(date:string):number{const d=parseISODate(date).getUTCDay();return d===0?6:d-1;}
 export function mondayOf(date:string):string{const d=parseISODate(date),idx=weekdayIndex(date);d.setUTCDate(d.getUTCDate()-idx);return d.toISOString().slice(0,10);}
 export function addDays(date:string,days:number):string{const d=parseISODate(date);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}

@@ -94,7 +94,7 @@
       const offer=()=>{
           const button=document.createElement('button');button.type='button';button.className='btn primary';button.textContent='Обновить сейчас';
           button.addEventListener('click',async()=>{
-            if(!window.confirm('Сохранены ли ваши изменения? Страница будет перезагружена.'))return;
+            if(!window.confirm((window.almazovTranslate||String)('Сохранены ли ваши изменения? Страница будет перезагружена.')))return;
             button.disabled=true;button.textContent='Обновляем…';button.setAttribute('aria-busy','true');const later=button.closest('.update-offer')?.querySelector('.update-offer-later');if(later)later.disabled=true;
             try{const registration=await navigator.serviceWorker?.getRegistration();if(registration?.waiting){await new Promise(resolve=>{const timer=setTimeout(resolve,5000);navigator.serviceWorker.addEventListener('controllerchange',()=>{clearTimeout(timer);resolve();},{once:true});registration.waiting.postMessage({type:'SKIP_WAITING'});});}}catch{}
             window.location.replace(pageUrl.href);
@@ -139,7 +139,7 @@
     if (dialog && typeof dialog.showModal === 'function') {
       if (!dialog.open) dialog.showModal();
     } else if (message) {
-      window.alert(message + '\n\nДля iPhone используйте Safari → Поделиться → На экран «Домой».');
+      window.alert((window.almazovTranslate||String)(message + '\n\nДля iPhone используйте Safari → Поделиться → На экран «Домой».'));
     }
   }
   window.addEventListener('beforeinstallprompt', function (event) {

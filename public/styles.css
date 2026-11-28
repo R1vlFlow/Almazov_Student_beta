@@ -814,3 +814,24 @@ html[data-compact-layout=true] .planner-day-off{grid-template-columns:repeat(aut
 
 /* Material symbols use the same locally bundled icons as the rest of the app. */
 .resource-icon>.ui-icon{display:block;width:23px;height:23px;flex-shrink:0}.resource-icon.pdf{color:var(--text-2)}#page-resources .empty-icon>.ui-icon{width:32px;height:32px}
+.language-settings-heading{display:flex;align-items:center;gap:12px}
+.language-settings-heading>.ui-icon{width:26px;height:26px;color:var(--accent)}
+.language-settings-heading h2,.language-settings-heading .eyebrow{margin:0}
+.language-choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
+.language-choice{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;gap:12px;min-height:82px;padding:16px 30px 16px 14px;text-align:left;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:14px;cursor:pointer;font:inherit}
+.language-code{display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--border);border-radius:10px;font-size:13px;font-weight:750;letter-spacing:.04em;line-height:1;background:var(--bg)}
+.language-choice b{display:block;font-size:calc(15px * var(--text-scale,1));line-height:1.4}
+.language-choice small{display:block;margin-top:3px;color:var(--text-3);font-size:calc(12px * var(--text-scale,1));line-height:1.5}
+.language-choice.active{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.language-choice.active .language-code{background:var(--accent);border-color:var(--accent);color:#fff}
+.language-choice-check{position:absolute;top:12px;right:12px;color:var(--accent);font-size:14px;opacity:0}
+.language-choice.active .language-choice-check{opacity:1}
+.language-choice:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+#languageStatus:empty{display:none}
+@media(max-width:540px){.language-choice-grid{grid-template-columns:minmax(0,1fr)}.language-choice{min-height:76px}}
+.settings-grid>.language-settings{grid-column:1/-1;display:block}
+.language-settings>p{margin:12px 0}
+.language-settings .language-choice-grid{max-width:660px}
+.ui-file-control{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}
+.ui-file-native{display:none!important}
+.ui-file-name{min-width:0;overflow-wrap:anywhere;font-size:calc(12px * var(--text-scale,1));color:var(--text-2)}
