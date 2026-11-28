@@ -34,27 +34,27 @@ function matchTemplate(text:string,pattern:typeof patterns[number]):Map<number,s
  }
  return cursor===text.length?values:null;
 }
-function lookup(key:string):string|undefined{
+function lookup(key:string,parameter?:(value:string)=>string):string|undefined{
  const exact=EN_MESSAGES[key];if(exact!==undefined)return exact;
  for(const pattern of patterns){
-  const values=matchTemplate(key,pattern);if(values)return pattern.value.replace(/\{(\d+)\}/g,(_,slot:string)=>values.get(Number(slot))??'');
+  const values=matchTemplate(key,pattern);if(values)return pattern.value.replace(/\{(\d+)\}/g,(_,slot:string)=>{const value=values.get(Number(slot))??'';return parameter?parameter(value):value;});
  }
  return undefined;
 }
 /** Translate interface copy only. Names, subjects and personal text are excluded by the view layer. */
-export function translateText(text:string):string{
+export function translateText(text:string,parameter?:(value:string)=>string):string{
  if(language()==='ru'||!/[А-Яа-яЁё]/u.test(text))return text;
- const key=normalize(text);let translated=translations.get(key)??EN_MESSAGES[key];
- if(translated===undefined&&key.length<8000)translated=lookup(key);
+ const key=normalize(text);let translated=(parameter?undefined:translations.get(key))??EN_MESSAGES[key];
+ if(translated===undefined&&key.length<8000)translated=lookup(key,parameter);
  if(key.length<8000){
   const candidate=translated??key;
   if(candidate.includes(' · ')){
-   const parts=candidate.split(' · ').map(part=>lookup(part)??part).join(' · ');
+   const parts=candidate.split(' · ').map(part=>lookup(part,parameter)??part).join(' · ');
    if(parts!==candidate)translated=parts;
   }
  }
  if(translated===undefined)return text;
  translated=translated.replace(/\b1 (events|classes|assignments|periods|slides|topics|subjects|hours)\b/g,(_,word:string)=>'1 '+(word==='classes'?'class':word.slice(0,-1)));
- if(translations.size>4096)translations.clear();translations.set(key,translated);
+ if(!parameter){if(translations.size>4096)translations.clear();translations.set(key,translated);}
  return text.slice(0,text.length-text.trimStart().length)+translated+text.slice(text.trimEnd().length);
 }

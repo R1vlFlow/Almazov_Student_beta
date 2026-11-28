@@ -71,5 +71,6 @@ test('language choices and source protection ship in the same local offline buil
 
 test('a missing address remains translatable while a real location is protected',()=>{
  assert.ok(lessonPlaceMarkup(undefined).includes('translate="yes"'));
- assert.ok(lessonPlaceMarkup('Настройки').includes('translate="no">Настройки'));
+ assert.ok(lessonPlaceMarkup('Настройки',false).includes('data-private-text="true">Настройки'));
+ assert.ok(lessonPlaceMarkup('ЦДТИ,ауд. 4.2.10').includes('data-public-text="address"'));
 });

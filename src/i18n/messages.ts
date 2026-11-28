@@ -1,5 +1,23 @@
 /** English interface copy. Official documents and personal entries are never translated. */
 export const EN_MESSAGES:Readonly<Record<string,string>> = {
+  "Клин. психология":"Clinical Psychology",
+  "Официальный снимок":"Official snapshot",
+
+  "Автобусы {0}":"Bus {0}",
+  "Троллейбусы {0}":"Trolleybus {0}",
+  "Трамваи {0}":"Tram {0}",
+
+  "Алмазов":"Almazov",
+  "Яндекс Карты":"Yandex Maps",
+  "В избранное: {0}":"Save to favourites: {0}",
+  "{0} стр.":"{0} pages",
+  "{0} слайдов":"{0} slides",
+  "{0} слайда":"{0} slides",
+  "{0} слайд":"{0} slide",
+
+  "Общие названия, темы и описания переводятся. Личные записи и содержимое PDF остаются на языке оригинала.": "Shared titles, topics and descriptions are translated. Personal entries and PDF contents stay in their original language.",
+  "Русский оригинал": "Russian original",
+  "Перевод названия. Точную формулировку смотрите в русской программе.": "Translated title. Refer to the Russian syllabus for the exact wording.",
   "Официальное расписание": "Official timetable",
   "PDF проверен": "PDF verified",
   "SHA-256 подтверждён": "SHA-256 confirmed",
@@ -298,7 +316,9 @@ export const EN_MESSAGES:Readonly<Record<string,string>> = {
   "{0} курс · группа {1} · программ: {2} · планов лекций/ПЗ: {3} · с привязкой к расписанию: {4}": "Year {0} · group {1} · syllabuses: {2} · lecture/practical plans: {3} · linked to timetable: {4}",
   "Программы пока не добавлены": "Syllabuses not added yet",
   "Темы не будут подставляться из другого направления или года набора.": "Topics will not be taken from another programme or intake year.",
-  "Набор {1}{2}": "{1} intake{2}",
+  "Набор {0}": "Intake {0}",
+  "Набор {0} · {1} стр.": "Intake {0} · {1} pages",
+  "Набор {0} · стр. {1}–{2}": "Intake {0} · pp. {1}–{2}",
   "Открыть программу ↗": "Open syllabus ↗",
   "Источник: Алмазов": "Source: Almazov",
   "· стр. {0}–{1}": "· pp. {0}–{1}",

@@ -21,16 +21,18 @@ function formatDate(value: string, type: string): string {
 
 function selectMarkup(select: HTMLSelectElement): string {
   const value = select.value;
+  const subjects=['taskSubjectFilter','resourceSubjectFilter','materialSubject','fileMaterialSubject'].includes(select.id);
   const options = Array.from(select.options).filter(o => !o.disabled).map((option, index) => {
     const selected = option.value === value;
     const icon = option.dataset.icon ? `<span class="ui-select-option-icon" aria-hidden="true">${esc(option.dataset.icon)}</span>` : '';
     const color = /^#[\da-f]{6}$/i.test(option.dataset.color ?? '') ? option.dataset.color! : '';
     const swatch = color ? `<i class="ui-select-option-swatch" style="--option-color:${color}" aria-hidden="true"></i>` : '';
-    return `<button type="button" role="option" class="ui-select-option ${selected ? 'selected' : ''}" aria-selected="${selected}" data-ui-select-option="${esc(option.value)}" data-ui-select-index="${index}" ${option.disabled ? 'disabled' : ''}><span class="ui-select-option-content">${icon}${swatch}<span>${esc(option.textContent ?? option.value)}</span></span>${selected ? '<span aria-hidden="true">✓</span>' : ''}</button>`;
+    return `<button type="button" role="option" class="ui-select-option ${selected ? 'selected' : ''}" aria-selected="${selected}" data-ui-select-option="${esc(option.value)}" data-ui-select-index="${index}" ${subjects&&option.value!=='all'?'data-public-text="subject"':''} ${option.disabled ? 'disabled' : ''}><span class="ui-select-option-content">${icon}${swatch}<span>${esc(option.textContent ?? option.value)}</span></span>${selected ? '<span aria-hidden="true">✓</span>' : ''}</button>`;
   }).join('');
   const current = select.selectedOptions[0]?.textContent ?? 'Выберите…';
-  const accessible = select.getAttribute('aria-label') || select.closest('label')?.textContent?.trim().split('\n')[0]?.trim() || 'Выбор';
-  return `<button type="button" class="ui-select-trigger" data-ui-select-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(accessible)}"> <span class="ui-select-value">${esc(current)}</span><span class="ui-select-chevron" aria-hidden="true">⌄</span></button><div class="ui-select-menu" role="listbox" aria-label="${esc(accessible)}" hidden>${options || '<span class="ui-select-empty">Нет вариантов</span>'}</div>`;
+  const label=select.labels?.[0]??select.closest('label');
+  const accessible = select.getAttribute('aria-label') || Array.from(label?.childNodes??[]).filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>node.textContent).join(' ').trim() || 'Выбор';
+  return `<button type="button" class="ui-select-trigger" data-ui-select-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(accessible)}"> <span class="ui-select-value" ${subjects&&value!=='all'?'data-public-text="subject"':''}>${esc(current)}</span><span class="ui-select-chevron" aria-hidden="true">⌄</span></button><div class="ui-select-menu" role="listbox" aria-label="${esc(accessible)}" hidden>${options || '<span class="ui-select-empty">Нет вариантов</span>'}</div>`;
 }
 
 function updateSelect(select: HTMLSelectElement): void {

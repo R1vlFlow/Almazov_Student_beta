@@ -145,7 +145,9 @@ catch(error) {
 }
 if(esbuild){
   const entry=join(dist,'main.js');
-  const bundled=await esbuild.build({entryPoints:[entry],outfile:entry,bundle:true,minify:true,format:'esm',target:['es2022'],legalComments:'none',write:false});
+  // Keep the prepared English catalogue lazy; Russian startup does not need its text.
+  const publicCatalogue={name:'lazy-public-catalogue',setup(build){build.onResolve({filter:/^\.\/publicMessages\.js$/},()=>({path:'./i18n/publicMessages.js',external:true}));}};
+  const bundled=await esbuild.build({entryPoints:[entry],outfile:entry,bundle:true,minify:true,format:'esm',target:['es2022'],plugins:[publicCatalogue],legalComments:'none',write:false});
   const output=bundled.outputFiles?.find(f=>f.path.endsWith('.js'));
   if(!output)throw new Error('esbuild did not emit the bundled application entry');
   await writeFile(entry,output.text);

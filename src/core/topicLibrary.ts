@@ -27,10 +27,10 @@ export function officialTopicUrl(value:string):string|undefined{
 export function topicLibraryEntries(profile:{program:string;course:number},sources:readonly TopicSource[]=TOPIC_SOURCES,plans:readonly LessonTopicPlan[]=LESSON_TOPIC_PLANS):TopicLibraryEntry[]{
   return sources.filter(s=>s.program===profile.program&&s.course===profile.course&&officialTopicUrl(s.url)).map(source=>({source,plans:plans.filter(p=>!source.bundle&&p.program===source.program&&p.course===source.course&&p.academicYear===source.academicYear&&(p.curriculumYear??p.academicYear-p.course+1)===source.cohortYear&&p.sha256===source.sha256&&officialTopicUrl(p.sourceUrl)===officialTopicUrl(source.url)&&p.subjects.some(subject=>[source.subject,...source.aliases].some(alias=>normalizeLessonSubject(subject)===normalizeLessonSubject(alias)))&&p.topics.every(t=>t.page>=(source.pageStart??1)&&t.page<=(source.pageEnd??source.pages??Infinity))&&validateTopicPlan(p))})).sort((a,b)=>a.source.subject.localeCompare(b.source.subject,'ru'));
 }
-export function filterTopicLibrary(entries:TopicLibraryEntry[],query:string,type:string,semester:string):TopicLibraryEntry[]{
+export function filterTopicLibrary(entries:TopicLibraryEntry[],query:string,type:string,semester:string,searchText:(value:string)=>string=value=>value):TopicLibraryEntry[]{
   const q=normalizeLessonSubject(query);
   return entries.map(entry=>({...entry,plans:entry.plans.filter(p=>(type==='all'||p.type===type)&&(semester==='all'||String(p.semester)===semester))})).filter(entry=>{
     if((type!=='all'||semester!=='all')&&!entry.plans.length)return false;
-    return !q||normalizeLessonSubject([entry.source.subject,...entry.source.aliases,...entry.plans.flatMap(p=>[...p.subjects,...p.topics.map(t=>t.title)])].join(' ')).includes(q);
+    return !q||normalizeLessonSubject([entry.source.subject,...entry.source.aliases,...entry.plans.flatMap(p=>[...p.subjects,...p.topics.map(t=>t.title)])].map(searchText).join(' ')).includes(q);
   });
 }

@@ -124,4 +124,4 @@ export const HANDBOOK_ARTICLES:HandbookArticle[]=[
 ];
 const normal=(s:string)=>s.toLocaleLowerCase('ru').replace(/ё/g,'е');
 const searchAliases:Record<string,string>={councils:'студсовет самоуправление',pass:'проходка пропуск карта',dorm:'общага общежитие кампус',scholarships:'стипендия стипендии выплаты материальная помощь',shopping:'канцелярия халат форма',canteens:'еда обед перекус'};
-export function findHandbookArticles(query:string){const words=normal(query).trim().split(/\s+/).filter(Boolean);return HANDBOOK_ARTICLES.filter(a=>{const text=normal([a.title,a.summary,searchAliases[a.id]??'',...a.blocks.flatMap(b=>[b.heading??'',b.text??'',...(b.items??[])])].join(' '));return words.every(w=>text.includes(w));});}
+export function findHandbookArticles(query:string,project:(value:string)=>string=value=>value){const words=normal(query).trim().split(/\s+/).filter(Boolean);return HANDBOOK_ARTICLES.filter(a=>{const text=normal([a.title,a.summary,searchAliases[a.id]??'',...a.blocks.flatMap(b=>[b.heading??'',b.text??'',...(b.items??[])])].map(project).join(' '));return words.every(w=>text.includes(w));});}
