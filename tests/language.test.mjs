@@ -7,6 +7,28 @@ import {longDateRu,mondayOf,todayISO} from '../dist/core/date.js';
 import {localDate,localTime,localDateTimeToUtc} from '../dist/core/time.js';
 import {validatePersonalBackup} from '../dist/services/personalBackup.js';
 import {lessonPlaceMarkup} from '../dist/ui/studyPlanner.js';
+import {APPEARANCE_PALETTES,GRADIENT_PALETTES} from '../dist/core/appearance.js';
+import {AVATAR_PRESETS} from '../dist/core/avatar.js';
+import {appearancePickerMarkup} from '../dist/ui/profileAppearance.js';
+
+test('every solid, gradient and avatar label has an English interface translation',()=>{
+ setLanguage('en');try{
+  for(const label of [...APPEARANCE_PALETTES,...GRADIENT_PALETTES].map(p=>p.name).concat(AVATAR_PRESETS.map(p=>p.label))){
+   const english=translateText(label);assert.notEqual(english,label,label);assert.ok(!/[А-Яа-яЁё]/u.test(english),label);
+  }
+  assert.equal(translateText('Терракота'),'Terracotta');assert.equal(translateText('Сирень / пудра'),'Lilac / blush');
+ }finally{setLanguage('ru');}
+});
+
+test('appearance pickers allow reversible localization without changing selection identifiers',()=>{
+ for(const [style,id] of [['solid',undefined],['gradient','blue-purple']]){
+  const html=appearancePickerMarkup('#4059c7',style,id);
+  assert.ok(!html.includes('translate="no"'));assert.equal((html.match(/class="palette-option/g)||[]).length,24);
+  if(id)assert.ok(html.includes('data-gradient-id="blue-purple" aria-pressed="true"'));
+  else assert.ok(html.includes('data-accent-color="#4059c7" aria-pressed="true"'));
+ }
+ assert.ok(appearancePickerMarkup('#112233','solid').includes('Ваш цвет'));
+});
 
 test('language choice changes only its own preference and handles unavailable storage',()=>{
  const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),values=new Map([['almazov.profile','profile'],['almazov.personalization.v1','personal data']]);
