@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node scripts/build-topic-catalog.mjs && node scripts/clean-dist.mjs && tsc -p tsconfig.json && node scripts/copy-public.mjs && node scripts/validate-dist.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test tests/calendar.test.mjs tests/core.test.mjs tests/local-runtime.test.mjs tests/local-support.test.mjs tests/org-normalization.test.mjs tests/personalization-features.test.mjs tests/phase2.test.mjs tests/practice-import.test.mjs tests/static-server.test.mjs tests/ui-contract.test.mjs tests/daily-reliability.test.mjs tests/address-places.test.mjs tests/lesson-sequence.test.mjs tests/lesson-topics.test.mjs tests/topic-library.test.mjs tests/pages-artifact.test.mjs tests/study-planner.test.mjs tests/dialog-design.test.mjs tests/gradient-user-regressions.test.mjs tests/viewport-layout.test.mjs tests/task-empty-state.test.mjs tests/upload-subjects.test.mjs tests/first-year-guide.test.mjs tests/language.test.mjs tests/public-language.test.mjs",
+    "test": "npm run build && node --test tests/calendar.test.mjs tests/core.test.mjs tests/local-runtime.test.mjs tests/local-support.test.mjs tests/org-normalization.test.mjs tests/personalization-features.test.mjs tests/phase2.test.mjs tests/practice-import.test.mjs tests/static-server.test.mjs tests/ui-contract.test.mjs tests/daily-reliability.test.mjs tests/address-places.test.mjs tests/lesson-sequence.test.mjs tests/lesson-topics.test.mjs tests/topic-library.test.mjs tests/pages-artifact.test.mjs tests/study-planner.test.mjs tests/dialog-design.test.mjs tests/gradient-user-regressions.test.mjs tests/viewport-layout.test.mjs tests/task-empty-state.test.mjs tests/upload-subjects.test.mjs tests/first-year-guide.test.mjs tests/language.test.mjs tests/public-language.test.mjs tests/notifications.test.mjs",
     "test:public-language": "npm run build && node --test tests/public-language.test.mjs",
     "test:backend": "node --test tests/api.test.mjs",
     "test:local": "npm test",
@@ -20,15 +20,18 @@
     "validate-live": "node server/sync-official.mjs --validate-only",
     "lint": "npm run typecheck && node scripts/lint-project.mjs",
     "build:rc": "REQUIRE_MINIFICATION=1 npm run build",
-    "android:sync": "npm run build:rc && npx cap sync android",
+    "android:sync": "npm run build:rc && npx cap sync android && node scripts/configure-android-notifications.mjs",
     "audit:official-coverage": "python3 scripts/audit_official_coverage.py",
     "sync:official": "python3 scripts/sync_kug_and_calendar.py && python3 scripts/build_official_schedule.py && python3 scripts/build_specialist_program_schedules.py && python3 scripts/validate_production_release.py",
     "validate:production": "python3 scripts/validate_production_release.py",
-    "recover:offline-safe": "python3 scripts/apply_official_week_calendar_to_recovery.py && python3 scripts/build_specialist_recovery_snapshot.py && python3 scripts/audit_official_coverage.py && python3 scripts/test_offline_recovery_integrity.py"
+    "recover:offline-safe": "python3 scripts/apply_official_week_calendar_to_recovery.py && python3 scripts/build_specialist_recovery_snapshot.py && python3 scripts/audit_official_coverage.py && python3 scripts/test_offline_recovery_integrity.py",
+    "test:notifications": "npm run build && node --test tests/notifications.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.5.3",
+    "@capacitor/app": "8.1.0",
     "@capacitor/core": "8.5.3",
+    "@capacitor/local-notifications": "8.3.1",
     "pdfjs-dist": "^5.4.296",
     "redis": "^5.7.0",
     "xlsx": "^0.18.5"

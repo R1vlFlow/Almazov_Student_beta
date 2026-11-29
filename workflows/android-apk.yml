@@ -64,6 +64,7 @@ jobs:
             npx cap add android
             npx cap sync android
           fi
+          node scripts/configure-android-notifications.mjs
       - name: Assemble installable APK
         run: |
           chmod +x android/gradlew

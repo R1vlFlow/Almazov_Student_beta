@@ -186,7 +186,9 @@ let html=await readFile(join(dist,'index.html'),'utf8');
 html=html.replace(/<html\b([^>]*)>/i,(_match,attrs)=>`<html${attrs} data-build-id="${buildId}">`);
 html=html.replace(/(<meta\s+name="description"[^>]*>)/i,`$1\n<meta name="app-build" content="${buildId}">`);
 html=html.replace(/((?:src|href)="\.\/)(boot\.js|runtime-config\.js|telemetry\.js|styles\.css|splash\.css|main\.js|manifest\.webmanifest)(?:\?[^\"]*)?("\s*)/g,`$1$2?v=${buildId}$3`);
+html=html.replace(/(href="\.\/assets\/fonts\/[^"]+\.woff2)(")/g,`$1?v=${buildId}$2`);
 await writeFile(join(dist,'index.html'),html);
+for(const name of ['styles.css','splash.css']){const file=join(dist,name);const css=await readFile(file,'utf8');await writeFile(file,css.replace(/url\((['"]?)(\.\/assets\/fonts\/[^)'"]+\.woff2)\1\)/g,(_match,quote,url)=>`url(${quote}${url}?v=${buildId}${quote})`));}
 
 const jsFiles=(await walk(dist)).filter(path=>path.endsWith('.js')&&!path.endsWith(`${sep}sw.js`));
 for(const path of jsFiles){
@@ -198,7 +200,7 @@ for(const path of jsFiles){
 // Versioned assets make the SW install safe even while an older SW still
 // controls the page. Do not precache index.html: navigation is network-first.
 const versionedPaths=[
-  './assets/fonts/source-sans-3.woff2', './styles.css', './splash.css', './boot.js', './manifest.webmanifest', './offline.html',
+  './assets/fonts/source-sans-3.woff2', './assets/fonts/neucha-cyrillic.woff2', './assets/fonts/neucha-latin.woff2', './styles.css', './splash.css', './boot.js', './manifest.webmanifest', './offline.html',
   ...jsFiles.map(path=>'./'+relative(dist,path).split(sep).join('/'))
 ].map(path=>`${path}?v=${buildId}`);
 const uniqueVersionedPaths=[...new Set(versionedPaths)];
