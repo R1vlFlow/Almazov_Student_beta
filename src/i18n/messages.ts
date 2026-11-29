@@ -1,5 +1,10 @@
 /** English interface copy. Official documents and personal entries are never translated. */
 export const EN_MESSAGES:Readonly<Record<string,string>> = {
+  "Посмотреть заставку": "Preview splash screen",
+  "Заставка приложения": "App splash screen",
+  "Закрыть заставку": "Close splash screen",
+  "Пингвины и рукописная надпись — можно посмотреть ещё раз.": "See the penguins and handwritten heading again.",
+
   "Открыть напоминание? Сначала сохраните изменения в открытой форме.": "Open the reminder? Save changes in the open form first.",
 
   "Без лишних напоминаний": "Reminders that matter",

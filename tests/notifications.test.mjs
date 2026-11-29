@@ -131,6 +131,6 @@ test('Android notification resources are prepared idempotently for all APK build
 
 test('the splash handwriting font is local, versioned and precached for both languages',async()=>{
  const css=await readFile('dist/splash.css','utf8'),styles=await readFile('dist/styles.css','utf8'),html=await readFile('dist/index.html','utf8'),sw=await readFile('dist/sw.js','utf8'),build=JSON.parse(await readFile('dist/version.json','utf8')).buildId;
- assert.match(css,/#penguin-splash h2\{[^}]*font-family:Neucha/);assert.match(css,/font-weight:400/);
+ assert.match(css,/:is\(#penguin-splash,\.penguin-splash-preview\) h2\{[^}]*font-family:Neucha/);assert.match(css,/font-weight:400/);
  for(const font of ['neucha-cyrillic','neucha-latin']){assert.ok(styles.includes(`./assets/fonts/${font}.woff2?v=${build}`));assert.ok(html.includes(`./assets/fonts/${font}.woff2?v=${build}`));assert.ok(sw.includes(`./assets/fonts/${font}.woff2?v=${build}`));}
 });
