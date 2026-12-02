@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const read=p=>readFile(join(root,p),'utf8');
-const [pages,sync,guide,readme,specialistProducer,copyPublic,pipeline,packageJson]=await Promise.all([
+const [pages,sync,guide,readme,specialistProducer,copyPublic,pipeline,packageJson,syncDriver]=await Promise.all([
   read('.github/workflows/pages.yml'),
   read('.github/workflows/sync-official-schedules.yml'),
   read('README_FIRST.md'),
@@ -11,7 +11,8 @@ const [pages,sync,guide,readme,specialistProducer,copyPublic,pipeline,packageJso
   read('scripts/build_specialist_program_schedules.py'),
   read('scripts/copy-public.mjs'),
   read('server/pipeline.mjs'),
-  read('package.json')
+  read('package.json'),
+  read('scripts/run_official_sync.py')
 ]);
 const checks=[];
 const check=(name,condition)=>checks.push([name,Boolean(condition)]);
@@ -30,8 +31,8 @@ for(const [name,workflow] of [['normal',pages],['scheduled',sync]]){
 }
 check('docs link the canonical Pages URL',guide.includes('URL Pages')&&guide.includes('без `/dist/`')&&readme.includes('https://r1vlflow.github.io/Almazov_Student_beta/')&&!readme.includes('https://r1vlflow.github.io/Almazov_Student_beta/dist/'));
 check('official data refresh remains scheduled and manually available',/^\s*workflow_dispatch:\s*$/m.test(sync)&&/^\s*schedule:\s*$/m.test(sync));
-check('both deploy paths run the full official snapshot builder without stale fallback',pages.includes('run: npm run sync:official')&&sync.includes('run: npm run sync:official')&&packageJson.includes('scripts/build_official_schedule.py')&&packageJson.includes('scripts/build_specialist_program_schedules.py')&&!pages.includes('--use-last-good')&&!sync.includes('--use-last-good'));
-check('official Pages build requires live specialist snapshots and the strict release audit',/REQUIRE_SPECIALIST_SNAPSHOT:\s*["']?1/.test(pages)&&/REQUIRE_SPECIALIST_SNAPSHOT:\s*["']?1/.test(sync)&&packageJson.includes('scripts/validate_production_release.py'));
+check('both deploy paths run the full official snapshot builder without stale fallback',pages.includes('run: npm run sync:official')&&sync.includes('run: npm run sync:official')&&packageJson.includes('scripts/run_official_sync.py')&&syncDriver.includes('scripts/build_official_schedule.py')&&syncDriver.includes('scripts/build_specialist_program_schedules.py')&&!pages.includes('--use-last-good')&&!sync.includes('--use-last-good'));
+check('official Pages build requires live specialist snapshots and the strict release audit',/REQUIRE_SPECIALIST_SNAPSHOT:\s*["']?1/.test(pages)&&/REQUIRE_SPECIALIST_SNAPSHOT:\s*["']?1/.test(sync)&&syncDriver.includes('scripts/validate_production_release.py'));
 check('specialist producer discovers official page, verifies document identity and keeps last-good',specialistProducer.includes('page_candidates')&&specialistProducer.includes('SOURCE_FACULTY_MISMATCH')&&specialistProducer.includes('keep_last_good'));
 check('specialist JSON is bundled into per-program static snapshots',copyPublic.includes("'data','program-schedules.json'")&&copyPublic.includes("'data','schedules',program")&&copyPublic.includes('REQUIRE_SPECIALIST_SNAPSHOT'));
 check('server checks generated specialist snapshot before memory/redis/disk cache',pipeline.indexOf('loadGeneratedSpecialistSnapshot(program,course)')<pipeline.indexOf('const mem=memory.get(key)'));

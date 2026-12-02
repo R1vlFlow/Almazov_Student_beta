@@ -53,3 +53,26 @@ test('calendar cards show official data in place and the shortcut appears only o
   assert.match(assessmentCardMarkup(unknown),/Время уточняется/);
   assert.doesNotMatch(assessmentCardMarkup(unknown),/23:59/);
 });
+
+test('retained assessment shows its last verified status without asking students to open files',()=>{
+  const previous=structuredClone(snapshot);
+  previous.documents.find(doc=>doc.program==='31.05.01'&&doc.course===5).cached=true;
+  const [entry]=assessmentEvents(previous,ld(5,'507'));
+  const rendered=assessmentCardMarkup(entry)+assessmentDetailsMarkup(entry);
+  assert.match(rendered,/Последняя проверенная версия/);
+  assert.doesNotMatch(rendered,/href=|\.pdf/i);
+  assert.doesNotMatch(assessmentCardMarkup(assessmentEvents(snapshot,ld(5,'507'))[0]),/Последняя проверенная версия/);
+});
+
+test('client rejects wrong-course, wrong-specialty and duplicate session rows',()=>{
+  for(const group of ['407','507П']){
+    const candidate=structuredClone(snapshot);
+    const doc=candidate.documents.find(doc=>doc.program==='31.05.01'&&doc.course===5);
+    doc.events[0].group=group;
+    assert.equal(validAssessmentSnapshot(candidate),false);
+  }
+  const candidate=structuredClone(snapshot);
+  const doc=candidate.documents.find(doc=>doc.program==='31.05.01'&&doc.course===5);
+  doc.events.push({...doc.events[0],subject:'Подмена предмета'});
+  assert.equal(validAssessmentSnapshot(candidate),false);
+});

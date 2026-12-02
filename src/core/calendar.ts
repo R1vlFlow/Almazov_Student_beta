@@ -9,7 +9,7 @@ export interface LessonTopicMatch {
 }
 export type AssessmentKind='credit'|'graded-credit'|'assessment';
 export interface CalendarAssessment {
-  date:string;start:string|null;type:AssessmentKind;
+  date:string;start:string|null;type:AssessmentKind;cached?:boolean;
 }
 export interface CalendarEvent{
   assessment?:CalendarAssessment;

@@ -58,6 +58,9 @@ html = '''<div id="stud_rasp">
     <a href="/file/debt.pdf">Ликвидация задолженности</a>
     <a href="https://example.invalid/file.pdf">Лекции — осенний семестр</a>
   </div></div>
+  <div class="spoiler-wrap"><div class="spoiler-head">Факультативные дисциплины</div>
+    <div class="spoiler-body"><a href="/file/renamed-elective.pdf">Основы анализа электрокардиограммы — 6 курс</a></div>
+  </div>
   <section><h2>Педиатрия</h2><h3>2 курс</h3><h4>Семинарские занятия</h4>
     <a href="/new-area/file?id=999">Скачать файл</a></section>
 </div>'''
@@ -67,6 +70,7 @@ assert '/docs/download?id=12' in by_path
 assert by_path['/files/renamed/7ab3'].course == 6
 assert by_path['/file/068'].kind == 'practice'
 assert '/file/debt.pdf' not in by_path and all(link.url.startswith(HOST) for link in links)
+assert '/file/renamed-elective.pdf' not in by_path, 'A separate elective must not become a lecture for all sixth-year groups'
 assert lecture_period('Лекции — первая неделя', '/renamed') == 'first-week'
 assert lecture_period('Лекции — осенний семестр', '/old-1-nedelya.pdf') == 'semester'
 assert [row['courseHint'] for row in specialist.specialist_candidates(links)] == [2]

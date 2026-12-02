@@ -15,7 +15,7 @@ interface AssessmentDocument extends AssessmentSource {
   events:Assessment[];cached?:boolean;
 }
 export interface AssessmentSnapshot {
-  schemaVersion:1;academicYear:string;documents:AssessmentDocument[];pending:AssessmentSource[];
+  schemaVersion:1;academicYear:string;checkedAt?:string;documents:AssessmentDocument[];pending:AssessmentSource[];
 }
 function officialUrl(value:unknown):value is string {
   if(typeof value!=='string')return false;
@@ -25,7 +25,8 @@ function officialUrl(value:unknown):value is string {
   } catch {return false;}
 }
 const isRecord=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
-const isGroup=(group:unknown)=>typeof group==='string'&&/^[1-6]\d{2}(?:КП|П)?$/.test(group);
+const groupPattern=/^([1-6])\d{2}(КП|П)?$/;
+const groupSuffix:Readonly<Record<string,string>>={'31.05.01':'','31.05.02':'П','37.05.01':'КП'};
 function validDay(value:unknown):value is string {
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
   const day=new Date(value+'T00:00:00Z');
@@ -38,11 +39,23 @@ function validSource(value:unknown):value is AssessmentSource {
 }
 export function validAssessmentSnapshot(value:unknown):value is AssessmentSnapshot {
   if(!isRecord(value)||value.schemaVersion!==1||typeof value.academicYear!=='string'||!/^20\d{2}\/20\d{2}$/.test(value.academicYear))return false;
-  return Array.isArray(value.documents)&&Array.isArray(value.pending)&&value.pending.every(validSource)&&value.documents.every(doc=>
-    isRecord(doc)&&Array.isArray(doc.events)&&validSource(doc)&&doc.events.every((row:unknown)=>
-      isRecord(row)&&validDay(row.date)&&isGroup(row.group)&&typeof row.subject==='string'&&row.subject.length>0&&
-      typeof row.location==='string'&&(row.start===null||(typeof row.start==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(row.start)))&&
-      ['assessment','credit','graded-credit'].includes(String(row.type))&&Number.isInteger(row.page)&&Number(row.page)>0));
+  if(value.checkedAt!==undefined&&(typeof value.checkedAt!=='string'||!Number.isFinite(Date.parse(value.checkedAt))))return false;
+  if(!Array.isArray(value.documents)||!Array.isArray(value.pending)||!value.pending.every(validSource))return false;
+  for(const doc of value.documents){
+    if(!isRecord(doc)||!Array.isArray(doc.events)||!validSource(doc)||doc.program===null||doc.course===null)return false;
+    const seen=new Set<string>();
+    for(const row of doc.events){
+      if(!isRecord(row)||!validDay(row.date)||typeof row.group!=='string'||typeof row.subject!=='string'||!row.subject.trim()||
+          typeof row.location!=='string'||(row.start!==null&&(typeof row.start!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(row.start)))||
+          !['assessment','credit','graded-credit'].includes(String(row.type))||!Number.isInteger(row.page)||Number(row.page)<=0)return false;
+      const group=row.group.match(groupPattern);
+      if(!group||Number(group[1])!==doc.course||(group[2]??'')!==groupSuffix[doc.program])return false;
+      const slot=JSON.stringify([row.date,row.group,row.start??row.subject]);
+      if(seen.has(slot))return false;
+      seen.add(slot);
+    }
+  }
+  return true;
 }
 export function assessmentEvents(snapshot:AssessmentSnapshot|null,profile:UserProfile):CalendarEvent[] {
   const group=profile.group.trim().toUpperCase().replace(/KP$/,'КП').replace(/P$/,'П');
@@ -54,7 +67,7 @@ export function assessmentEvents(snapshot:AssessmentSnapshot|null,profile:UserPr
       id:`assessment:${profile.program}:${group}:${date}:${start??''}:${subject}`,
       kind:'schedule',title:subject,category:'study',location,type:'assessment',status:'planned',group,
       startAt,endAt:startAt,timeZone:'Europe/Moscow',readOnly:true,
-      assessment:{date,start,type}
+      assessment:{date,start,type,cached:doc.cached===true}
     };
   }));
 }
@@ -85,6 +98,7 @@ export function assessmentCardMarkup(event:CalendarEvent,showDate=false):string 
     <strong class="session-title">${subjectMarkup(event)}</strong>
     <span class="session-kind">${labels[item.type]}</span>
     ${event.location?`<span class="session-location">${icon('pin')}${locationMarkup(event)}</span>`:''}
+    ${item.cached?'<small class="session-cache-note">Последняя проверенная версия</small>':''}
   </button>`;
 }
 
@@ -98,7 +112,7 @@ export function assessmentMonthMarkup(event:CalendarEvent):string {
 export function assessmentDetailsMarkup(event:CalendarEvent):string {
   const item=event.assessment;
   if(!item)return '';
-  return `<dl class="session-detail">
+  return `${item.cached?'<p class="session-cache-note">Последняя проверенная версия</p>':''}<dl class="session-detail">
     <div><dt>Тип</dt><dd>${labels[item.type]}</dd></div>
     <div><dt>Дата</dt><dd><time datetime="${esc(item.date)}">${esc(longDateRu(item.date))}</time></dd></div>
     <div><dt>Начало</dt><dd>${timeMarkup(item)}</dd></div>

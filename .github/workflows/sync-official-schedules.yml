@@ -87,6 +87,8 @@ jobs:
             reports/live-sync-attempt-latest.json
             reports/official-source-discovery.json
             reports/production-release-audit.json
+            reports/schedule-publication-audit.json
+            reports/assessment-publication-audit.json
             data/official-sync-status.json
             data/kug-source-manifest.json
           if-no-files-found: warn

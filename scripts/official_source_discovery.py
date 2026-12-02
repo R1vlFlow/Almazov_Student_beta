@@ -14,6 +14,7 @@ COURSE = re.compile(r'(?<!\d)([1-6])\s*[-_ ]?\s*(?:курс|k(?:urs)?)(?=$|[\W_]
 FILE = re.compile(r'\.(?:pdf|xlsx?|ods|csv|tsv|docx?|pptx?|rtf|txt|png|jpe?g|webp|html?)$', re.I)
 EXCLUDED = re.compile(r'задолженн|ликвидац|zadolzhenn|likvidacziya|индивидуальн|зач\.кн|академический отпуск', re.I)
 NOTICE = re.compile(r'расписание (?:изменени|перенос)|дополнительные \(обязательные\) занятия', re.I)
+ELECTIVE = re.compile(r'^(?:расписание\s+)?факультативн\w+\s+дисциплин\w*\b', re.I)
 
 
 def clean(value):
@@ -135,8 +136,8 @@ def discover_document_links(html, base=PAGE, *, assessments=False):
                             for name in [*section_titles, *headings.values(), title])
         if is_assessment != assessments or (assessments and re.search(r'\bИУП\b', title, re.I)):
             continue
-        if any(re.fullmatch(r'элективные дисциплины|практическая подготовка', title, re.I)
-               for title in section_titles):
+        if (any(re.fullmatch(r'элективные дисциплины|практическая подготовка', name, re.I) for name in section_titles)
+                or any(ELECTIVE.search(name) for name in [title, *section_titles, *headings.values()])):
             continue
         context = ' '.join([*headings.values(), section]).strip()
         program = program_hint(title) or program_hint(context) or program_hint(path)
@@ -156,8 +157,8 @@ def discover_document_links(html, base=PAGE, *, assessments=False):
                            semester_hint(title) or semester_hint(context) or semester_hint(path))
 
 
-def read_document_links(session, *, assessments=False):
-    response = session.get(PAGE, timeout=(15, 45))
+def read_document_links(session, *, assessments=False, timeout=(15, 45)):
+    response = session.get(PAGE, timeout=timeout)
     response.raise_for_status()
     base = getattr(response, 'url', None) or PAGE
     if not official_url(base):

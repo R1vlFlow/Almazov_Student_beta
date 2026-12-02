@@ -11,6 +11,7 @@ text = WF.read_text(encoding='utf-8')
 package = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))
 scripts = package.get('scripts', {})
 official_sync = scripts.get('sync:official', '')
+sync_driver = (ROOT / 'scripts' / 'run_official_sync.py').read_text(encoding='utf-8')
 qa = scripts.get('qa', '')
 
 required_workflow = [
@@ -19,6 +20,7 @@ required_workflow = [
     'actions/upload-pages-artifact@v3', 'actions/deploy-pages@v4',
     'official-schedule-sync-', 'if: always()', 'actions/upload-artifact@v4',
     'reports/live-sync-attempt-latest.json', 'reports/production-release-audit.json',
+    'reports/schedule-publication-audit.json', 'reports/assessment-publication-audit.json',
     'git add data reports', 'git push'
 ]
 for needle in required_workflow:
@@ -43,11 +45,18 @@ required_sync = [
     'scripts/sync_kug_and_calendar.py',
     'scripts/build_official_schedule.py',
     'scripts/build_specialist_program_schedules.py',
-    'scripts/validate_production_release.py'
+    'scripts/validate_production_release.py',
+    'scripts/sync_assessments.py',
+    'core_reviews(root, stage)',
+    'promote(root, stage, baseline)',
 ]
+if 'scripts/run_official_sync.py' not in official_sync:
+    raise SystemExit('WORKFLOW CONTRACT FAILED: isolated schedule publication driver is missing')
 for needle in required_sync:
-    if needle not in official_sync:
+    if needle not in sync_driver:
         raise SystemExit(f'WORKFLOW CONTRACT FAILED: official sync script missing {needle!r}')
+if sync_driver.rindex('core_reviews(root, stage)') >= sync_driver.rindex('promote(root, stage, baseline)'):
+    raise SystemExit('WORKFLOW CONTRACT FAILED: review must run before snapshot promotion')
 
 required_qa = [
     'scripts/validate_generated_index.py',

@@ -888,6 +888,7 @@ html[data-theme=dark] :is(#page-schedule,#eventDetailModal){
 .session-time{font-variant-numeric:tabular-nums}
 .session-title,.session-next-name{font-size:calc(15px * var(--text-scale,1));line-height:1.35}
 .session-location{color:var(--text-2);font-size:calc(12px * var(--text-scale,1));margin-top:3px}
+.session-cache-note{color:var(--text-2);font-size:calc(11px * var(--text-scale,1))}
 #nextAssessment{margin-block:0 12px}
 .session-next{min-height:44px}
 .session-next-name{flex:1 1 190px;font-weight:650}

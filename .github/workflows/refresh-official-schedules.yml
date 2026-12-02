@@ -44,6 +44,12 @@ jobs:
           RELEASE_COURSE_SCOPE: 'all'
           OFFICIAL_SOURCE_ARCHIVE: 'storage/official-sources'
         run: npm run sync:official
+      - name: Test the verified candidate before committing
+        if: steps.sync.outcome == 'success'
+        run: npm run qa
+        env:
+          REQUIRE_MINIFICATION: '1'
+          REQUIRE_SPECIALIST_SNAPSHOT: '1'
       - name: Preserve synchronization diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -53,6 +59,8 @@ jobs:
             reports/live-sync-attempt-latest.json
             reports/official-source-discovery.json
             reports/production-release-audit.json
+            reports/schedule-publication-audit.json
+            reports/assessment-publication-audit.json
             data/official-sync-status.json
             data/kug-source-manifest.json
             storage/official-sources

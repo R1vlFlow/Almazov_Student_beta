@@ -74,7 +74,8 @@ check("Pages runs the full live sync and strict coverage gate before packaging o
       pages.index("run: npm run sync:official")
       < pages.index("run: npm run qa")
       < pages.index("actions/upload-pages-artifact@v3")
-      and "scripts/validate_production_release.py" in package_json.get("scripts", {}).get("sync:official", ""))
+      and "scripts/run_official_sync.py" in package_json.get("scripts", {}).get("sync:official", "")
+      and "scripts/validate_production_release.py" in (ROOT / "scripts/run_official_sync.py").read_text(encoding="utf-8"))
 
 failed = [name for name, ok in checks if not ok]
 for name, ok in checks:

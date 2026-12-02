@@ -2,6 +2,7 @@
 export const EN_MESSAGES:Readonly<Record<string,string>> = {
   "Ближайшая сессия": "Next assessment",
   "Время уточняется": "Time to be confirmed",
+  "Последняя проверенная версия": "Last verified version",
   "МСК": "MSK",
   "Зачёт с оценкой": "Graded credit",
   "Посмотреть заставку": "Preview splash screen",

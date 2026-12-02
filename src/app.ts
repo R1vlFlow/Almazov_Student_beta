@@ -43,7 +43,7 @@ import {localDate,localDateTimeToUtc,localTime,userTimeZone,localDateTimeInput} 
 import {displayScheduleParts,scheduleToCalendarEvent,type CalendarEvent} from './core/calendar.js';
 import {enhanceControls,refreshControls} from './ui/customControls.js';
 import {deleteFileMaterial,getFileMaterial,listFileMaterials,materialScope,saveFileMaterial,type FileMaterial,MAX_MATERIAL_FILE_SIZE} from './services/materialStore.js';
-import {ensureScheduleCacheVersion} from './services/cache.js';
+import {ensureScheduleCacheVersion,readCache,saveCache} from './services/cache.js';
 import {countImportedPractices,listImportedPractices,parsePracticeScheduleFile,saveImportedPractices,type ImportedPractice} from './services/practiceScheduleImport.js';
 
 const DAYS=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
@@ -257,12 +257,25 @@ function renderHome(){
 }
 
 let assessmentSnapshot:AssessmentSnapshot|null=null;
+const assessmentCacheKey='last-good:assessments';
 async function loadAssessments(){
+  const saved=await readCache(assessmentCacheKey);
+  const previous=saved&&typeof saved==='object'&&'payload' in saved?saved.payload:saved;
+  const lastGood=validAssessmentSnapshot(previous)?previous:assessmentSnapshot;
+  let next=lastGood;
+  let retained=true;
   try{
-    const {payload}=await fetchPublishedData('./data/assessments.json',validAssessmentSnapshot);
-    assessmentSnapshot=payload;
-    if(state.page==='schedule')renderSchedule();
-  }catch{/* The regular timetable remains available independently. */}
+    const {payload,offline}=await fetchPublishedData('./data/assessments.json',validAssessmentSnapshot);
+    const missing = lastGood?.academicYear===payload.academicYear && lastGood.documents.length>0 && !payload.documents.length;
+    const older = lastGood && (Date.parse(lastGood.checkedAt??'')||0)>(Date.parse(payload.checkedAt??'')||0);
+    if(!missing&&!older){
+      next=payload;retained=offline;
+      if(!offline)void saveCache(assessmentCacheKey,payload);
+    }
+  }catch{/* Keep only the last response that passed timetable validation. */}
+  if(!next)return;
+  assessmentSnapshot=retained?{...next,documents:next.documents.map(doc=>({...doc,cached:true}))}:next;
+  if(state.page==='schedule')renderSchedule();
 }
 
 function renderSchedule(){

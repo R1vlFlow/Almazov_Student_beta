@@ -1683,9 +1683,9 @@ def mandatory_schedule_roles():
     return roles
 
 
-def session():
+def session(retries=4):
     s=requests.Session()
-    retry=requests.adapters.Retry(total=4,connect=4,read=4,backoff_factor=1.2,status_forcelist=(429,500,502,503,504),allowed_methods=frozenset(['GET']))
+    retry=requests.adapters.Retry(total=retries,connect=retries,read=retries,backoff_factor=1.2,status_forcelist=(429,500,502,503,504),allowed_methods=frozenset(['GET']))
     s.mount('https://',requests.adapters.HTTPAdapter(max_retries=retry,pool_connections=20,pool_maxsize=20))
     s.headers.update({'User-Agent':'Almazov-Student-Schedule-Sync/4.9.0-rc.1','Accept':'text/html,application/pdf,*/*'})
     return s
@@ -1710,36 +1710,6 @@ def classify_pdf(text, url, hinted_course=None, hinted_stream=None, hinted_kind=
     return None
 
 
-def parse_kug_periods(doc_bytes, course, url):
-    """Extract date ranges explicitly labelled as attestation from the official KUG PDF.
-
-    KUG is the calendar educational schedule: it gives attestation periods, not
-    individual exam subjects/times. Exact exam appointments, when published,
-    remain a separate source layer.
-    """
-    doc=fitz.open(stream=doc_bytes,filetype='pdf')
-    text='\n'.join(page.get_text('text') for page in doc)
-    text=norm(text)
-    periods=[]
-    # Preserve the semester nearest to each attestation statement.
-    for m in KUG_PERIOD_RE.finditer(text):
-        before=text[max(0,m.start()-220):m.start()]
-        semesters=list(SEMESTER_RE.finditer(before))
-        semester=int(semesters[-1].group(1)) if semesters else None
-        kind='assessment' if 'Промежуточ' in m.group(3) else 'gia'
-        d1=datetime.datetime.strptime(m.group(1),'%d.%m.%Y').date()
-        d2=datetime.datetime.strptime(m.group(2),'%d.%m.%Y').date()
-        periods.append({
-            'course':str(course),'kind':kind,'label':'Промежуточная аттестация' if kind=='assessment' else 'Государственная итоговая аттестация',
-            'start':d1.isoformat(),'end':d2.isoformat(),'semester':semester,'sourceUrl':url,
-        })
-    # Deduplicate in case the PDF text extraction repeats a table fragment.
-    out=[]; seen=set()
-    for x in periods:
-        key=(x['course'],x['kind'],x['start'],x['end'],x.get('semester'))
-        if key not in seen: seen.add(key); out.append(x)
-    return out
-
 def build_assessment_index(sess, links=None):
     # Share candidate resolution with the calendar sync. A broken/old URL does
     # not get picked when a validated document for the same course is linked.
@@ -1747,8 +1717,13 @@ def build_assessment_index(sess, links=None):
     links = read_document_links(sess) if links is None else links
     periods, sources = [], []
     for course in range(1, 7):
-        link, data, _, text = resolve_kug(sess, links, '31.05.01', course)
-        parsed = parse_kug_periods(data, course, link.url)
+        link, data, verified_periods, text = resolve_kug(sess, links, '31.05.01', course)
+        parsed = [{
+            'course': str(course),
+            'kind': 'gia' if 'государственная итоговая аттестация' in period['label'].casefold() else 'assessment',
+            'label': period['label'], 'start': period['from'], 'end': period['to'],
+            'semester': period.get('semester'), 'sourceUrl': link.url,
+        } for period in verified_periods if period['kind'] == 'assessment']
         sources.append({'course':str(course), 'title':link.title, 'url':link.url, 'periods':len(parsed),
                         **source_provenance(data, text, link.url)})
         periods.extend(parsed)
@@ -1762,10 +1737,10 @@ def discover_sources(sess, links=None):
             and link.program in (None, '31.05.01')]
 
 
-def fetch_source(sess,url):
+def fetch_source(sess,url,*,timeout=(20,90)):
     if not official_url(url):
         raise ValueError('Source is outside the official education site')
-    r=sess.get(url,timeout=(20,90)); r.raise_for_status()
+    r=sess.get(url,timeout=timeout); r.raise_for_status()
     if not official_url(getattr(r, 'url', None) or url):
         raise ValueError('Source redirected outside the official education site')
     data=r.content
@@ -1783,8 +1758,8 @@ def fetch_source(sess,url):
         (archive/f'{digest}.{fmt}').write_bytes(data)
     return data,fmt,r.headers.get('content-type','')
 
-def fetch_pdf(sess,url):
-    data,fmt,ct=fetch_source(sess,url)
+def fetch_pdf(sess,url,*,timeout=(20,90)):
+    data,fmt,ct=fetch_source(sess,url,timeout=timeout)
     if fmt!='pdf':
         raise RuntimeError(f'not a PDF (detected={fmt}, content-type={ct}, bytes={len(data)})')
     return data

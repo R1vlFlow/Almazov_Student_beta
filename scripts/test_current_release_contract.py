@@ -11,6 +11,7 @@ def check(name: str, condition: bool) -> None:
     checks.append((name, bool(condition)))
 
 pkg = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))
+sync_driver = (ROOT / 'scripts' / 'run_official_sync.py').read_text(encoding='utf-8')
 version = json.loads((ROOT / 'version.json').read_text(encoding='utf-8'))
 ui_version = (ROOT / 'UI_VERSION.txt').read_text(encoding='utf-8')
 engine_text = (ROOT / 'SCHEDULE_ENGINE_VERSION.txt').read_text(encoding='utf-8')
@@ -37,9 +38,10 @@ check('official schedule pipeline validates and merges double blocks',
 check('full official schedule sync and strict release gate run before Pages build',
       pages.index('run: npm run sync:official') < pages.index('run: npm run qa') and
       sync.index('run: npm run sync:official') < sync.index('run: npm run qa') and
-      'scripts/build_official_schedule.py' in pkg.get('scripts', {}).get('sync:official', '') and
-      'scripts/build_specialist_program_schedules.py' in pkg.get('scripts', {}).get('sync:official', '') and
-      'scripts/validate_production_release.py' in pkg.get('scripts', {}).get('sync:official', '') and
+      'scripts/run_official_sync.py' in pkg.get('scripts', {}).get('sync:official', '') and
+      'scripts/build_official_schedule.py' in sync_driver and
+      'scripts/build_specialist_program_schedules.py' in sync_driver and
+      'scripts/validate_production_release.py' in sync_driver and
       '--use-last-good' not in pages and '--use-last-good' not in sync)
 check('specialist release scope follows official publication for courses 1–2',
       "for course in (1, 2):" in (ROOT / 'scripts/validate_production_release.py').read_text(encoding='utf-8') and
