@@ -139,7 +139,7 @@ test('network loading has bounded timeouts',async()=>{
 
 test('day/week schedule uses compact cards instead of the legacy vertical time grid',()=>{
  assert.match(app,/function renderCardSchedule\(/);
- assert.match(app,/renderList\(events\):renderCardSchedule\(events,dates\)/);
+ assert.match(app,/renderList\(events\):renderCardSchedule\(events,dates(?:,sessionDates)?\)/);
  assert.doesNotMatch(app,/function renderTimeGrid\(/);
  assert.doesNotMatch(app,/function currentTimeLine\(/);
  assert.match(css,/\.schedule-card-grid/);

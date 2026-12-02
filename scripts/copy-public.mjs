@@ -121,6 +121,7 @@ try{
 
 // Generate the source-integrity and coverage report before fingerprinting so
 // the report and per-course partial states belong to this exact build.
+await writeFile(join(dist,'data','assessments.json'),await readFile(join(root,'data','assessments.json')));
 await import('./generate-data-coverage.mjs');
 
 async function walk(dir){

@@ -101,7 +101,7 @@ class DocumentLink:
     semester: str | None
 
 
-def discover_document_links(html, base=PAGE):
+def discover_document_links(html, base=PAGE, *, assessments=False):
     soup = BeautifulSoup(html, 'html.parser')
     schedule = soup.select_one('#stud_rasp')
     root = schedule or soup
@@ -131,13 +131,17 @@ def discover_document_links(html, base=PAGE):
             if spoiler:
                 section_titles.append(clean(spoiler.get_text(' ', strip=True)))
         section = ' '.join(section_titles)
-        if any(re.fullmatch(r'промежуточная аттестация|элективные дисциплины|практическая подготовка', title, re.I)
+        is_assessment = any(re.search(r'промежуточн\w+ аттестаци', name, re.I)
+                            for name in [*section_titles, *headings.values(), title])
+        if is_assessment != assessments or (assessments and re.search(r'\bИУП\b', title, re.I)):
+            continue
+        if any(re.fullmatch(r'элективные дисциплины|практическая подготовка', title, re.I)
                for title in section_titles):
             continue
         context = ' '.join([*headings.values(), section]).strip()
         program = program_hint(title) or program_hint(context) or program_hint(path)
         course = course_hint(title) or course_hint(section) or course_hint(context) or course_hint(path)
-        kind = kind_hint(title) or kind_hint(path) or kind_hint(context)
+        kind = 'assessment' if is_assessment else kind_hint(title) or kind_hint(path) or kind_hint(context)
         if not kind and program == '31.05.01' and program_hint(title) == program:
             kind = 'practice'
         # Generic labels in a schedule section still go through document validation.
@@ -152,10 +156,10 @@ def discover_document_links(html, base=PAGE):
                            semester_hint(title) or semester_hint(context) or semester_hint(path))
 
 
-def read_document_links(session):
+def read_document_links(session, *, assessments=False):
     response = session.get(PAGE, timeout=(15, 45))
     response.raise_for_status()
     base = getattr(response, 'url', None) or PAGE
     if not official_url(base):
         raise ValueError('Official student hub redirected outside the official site')
-    return list(discover_document_links(response.text, base))
+    return list(discover_document_links(response.text, base, assessments=assessments))

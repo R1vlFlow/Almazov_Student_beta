@@ -8,6 +8,7 @@
     "scripts/test_universal_ingest_formats.py",
     "scripts/test_source_sniff_mismatch.py",
     "scripts/test_official_source_rollover.py",
+    "scripts/test_assessment_sync.py",
     "scripts/test_4k_a_matrix_real_pdf.py",
     "scripts/test_4k_matrix_real_pdf.py",
     "scripts/test_5k_matrix_real_pdf.py",

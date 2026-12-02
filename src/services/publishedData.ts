@@ -10,7 +10,7 @@ export async function fetchPublishedData<T>(localUrl:string,valid:(value:unknown
   const base=typeof document!=='undefined'?document.baseURI:'https://example.invalid/';
   const local=new URL(localUrl,base);
   const native=nativeRuntime();
-  const path=local.pathname.match(/(?:^|\/)(data\/(?:kug\.json|schedules\/[\d.]+\/[1-6]\.json))$/)?.[1];
+  const path=local.pathname.match(/(?:^|\/)(data\/(?:kug\.json|assessments\.json|schedules\/[\d.]+\/[1-6]\.json))$/)?.[1];
   async function read(url:string,remote:boolean){
     const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(remote?Math.min(timeoutMs,4000):timeoutMs),...(remote?{credentials:'omit' as const,referrerPolicy:'no-referrer' as const}:{})});
     if(!response.ok)throw new Error(`HTTP ${response.status}`);
