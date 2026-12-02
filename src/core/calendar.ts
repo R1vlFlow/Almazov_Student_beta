@@ -19,6 +19,27 @@ export interface CalendarEvent{
   program?:ScheduleEvent['program'];course?:ScheduleEvent['course'];group?:string;stream?:ScheduleEvent['stream'];type?:LessonType;teacher?:string;half?:ScheduleEvent['half'];doublePart?:ScheduleEvent['doublePart'];weeks?:string;
 }
 export interface RecurrenceRule{frequency:'daily'|'weekly'|'monthly'|'yearly';interval:number;weekdays?:number[];until?:string|null;}
+/** Assign already ordered events to visible days, preserving multi-day segments and Moscow session dates. */
+export function indexCalendarPeriod(events:CalendarEvent[],dates:string[],timeZone:string){
+  const visible:CalendarEvent[]=[];
+  const byDay=new Map<string,CalendarEvent[]>(dates.map(day=>[day,[]]));
+  const starts=new Map<string,number>();
+  if(!dates.length)return {visible,byDay,starts};
+  for(const event of events){
+    try{
+      const first=event.assessment?.date??localDate(event.startAt,timeZone);
+      const last=event.assessment?.date??localDate(event.endAt,timeZone);
+      if(first>dates[dates.length-1]!||last<dates[0]!)continue;
+      visible.push(event);
+      if(byDay.has(first))starts.set(first,(starts.get(first)??0)+1);
+      for(const day of dates){
+        if(day>last)break;
+        if(day>=first)byDay.get(day)!.push(event);
+      }
+    }catch{/* Isolate malformed timestamps from the usable calendar. */}
+  }
+  return {visible,byDay,starts};
+}
 export function displayScheduleParts(e:ScheduleEvent):ScheduleEvent[]{
   if(!(e.orgMerged||e.mergedConsecutive)||e.doublePart)return [e];
   const parts=e.lessonParts;

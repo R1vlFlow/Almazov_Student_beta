@@ -138,6 +138,7 @@ async function walk(dir){
 // without installed dependencies may still run functional QA; release workflows
 // set REQUIRE_MINIFICATION=1 so a production artifact cannot be published unminified.
 let minified=false;
+let releaseModules;
 let esbuild=null;
 try { esbuild=await import('esbuild'); }
 catch(error) {
@@ -148,10 +149,10 @@ if(esbuild){
   const entry=join(dist,'main.js');
   // Keep the prepared English catalogue lazy; Russian startup does not need its text.
   const publicCatalogue={name:'lazy-public-catalogue',setup(build){build.onResolve({filter:/^\.\/publicMessages\.js$/},()=>({path:'./i18n/publicMessages.js',external:true}));}};
-  const bundled=await esbuild.build({entryPoints:[entry],outfile:entry,bundle:true,minify:true,format:'esm',target:['es2022'],plugins:[publicCatalogue],legalComments:'none',write:false});
-  const output=bundled.outputFiles?.find(f=>f.path.endsWith('.js'));
-  if(!output)throw new Error('esbuild did not emit the bundled application entry');
-  await writeFile(entry,output.text);
+  const bundled=await esbuild.build({entryPoints:[entry],outdir:dist,bundle:true,splitting:true,minify:true,format:'esm',target:['es2022'],chunkNames:'[name]-[hash]',plugins:[publicCatalogue],legalComments:'none',write:false});
+  if(!bundled.outputFiles?.some(file=>relative(dist,file.path)==='main.js'))throw new Error('esbuild did not emit the bundled application entry');
+  releaseModules=bundled.outputFiles.map(file=>file.path);
+  for(const file of bundled.outputFiles)await writeFile(file.path,file.text);
   for(const name of ['styles.css','boot.js','runtime-config.js','telemetry.js']){
     const path=join(dist,name);const source=await readFile(path,'utf8');
     const result=await esbuild.transform(source,{loader:name.endsWith('.css')?'css':'js',minify:true,target:'es2022',legalComments:'none'});
@@ -204,7 +205,9 @@ for(const path of jsFiles){
 const versionedPaths=[
   './assets/logo.png', './assets/penguins.webp', './assets/pwa-192.png', './assets/pwa-512.png',
   './assets/fonts/source-sans-3.woff2', './assets/fonts/neucha-cyrillic.woff2', './assets/fonts/neucha-latin.woff2', './styles.css', './splash.css', './boot.js', './manifest.webmanifest', './offline.html',
-  ...jsFiles.map(path=>'./'+relative(dist,path).split(sep).join('/'))
+  // Offline production uses the same module graph as online. Avoid caching a second copy of every bundled source module.
+  ...(releaseModules?[...releaseModules,join(dist,'i18n','publicMessages.js'),join(dist,'runtime-config.js'),join(dist,'telemetry.js')]:jsFiles)
+    .map(path=>'./'+relative(dist,path).split(sep).join('/'))
 ].map(path=>`${path}?v=${buildId}`);
 const uniqueVersionedPaths=[...new Set(versionedPaths)];
 let sw=await readFile(join(dist,'sw.js'),'utf8');

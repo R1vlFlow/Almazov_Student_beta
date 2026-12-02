@@ -690,6 +690,7 @@ html[data-compact-layout=true] .page{padding:18px max(12px,env(safe-area-inset-r
 html[data-compact-layout=true] .filters,html[data-compact-layout=true] .resource-filters,html[data-compact-layout=true] .homework-toolbar{grid-template-columns:minmax(0,1fr)}
 html[data-compact-layout=true] .calendar-toolbar{display:grid;grid-template-columns:minmax(0,1fr)}html[data-compact-layout=true] .view-switch{overflow-x:auto;flex-wrap:nowrap}html[data-compact-layout=true] .view-switch button{flex:0 0 auto}
 html[data-compact-layout=true] .calendar-toolbar-actions{justify-content:space-between}html[data-compact-layout=true] .desktop-schedule{display:none}html[data-compact-layout=true] .mobile-schedule{display:block}
+@media print{html[data-compact-layout=true] .desktop-schedule{display:block!important}html[data-compact-layout=true] .mobile-schedule{display:none!important}}
 html[data-compact-layout=true] .period-bar{align-items:flex-start;flex-wrap:wrap;min-width:0}html[data-compact-layout=true] #scheduleCount{align-self:flex-start}
 html[data-compact-layout=true] .settings-grid,html[data-compact-layout=true] .split-grid,html[data-compact-layout=true] .planner-columns,html[data-compact-layout=true] .home-day-grid,html[data-compact-layout=true] .info-grid,html[data-compact-layout=true] .kug-results,html[data-compact-layout=true] .resource-card-grid{grid-template-columns:minmax(0,1fr)}
 html[data-compact-layout=true] .planner-arrival{flex-direction:column;align-items:start}html[data-compact-layout=true] .planner-arrival .btn{white-space:normal}

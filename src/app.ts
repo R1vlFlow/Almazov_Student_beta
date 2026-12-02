@@ -40,7 +40,7 @@ import {createPersonalEvent,deletePersonalEvent,listPersonalEvents,updatePersona
 import {fileToAttachment} from './services/supportService.js';
 import {createTicket,listTickets,getTicket,addTicketMessage,type SupportTicket} from './services/supportService.js';
 import {localDate,localDateTimeToUtc,localTime,userTimeZone,localDateTimeInput} from './core/time.js';
-import {displayScheduleParts,scheduleToCalendarEvent,type CalendarEvent} from './core/calendar.js';
+import {displayScheduleParts,indexCalendarPeriod,scheduleToCalendarEvent,type CalendarEvent} from './core/calendar.js';
 import {enhanceControls,refreshControls} from './ui/customControls.js';
 import {deleteFileMaterial,getFileMaterial,listFileMaterials,materialScope,saveFileMaterial,type FileMaterial,MAX_MATERIAL_FILE_SIZE} from './services/materialStore.js';
 import {ensureScheduleCacheVersion,readCache,saveCache} from './services/cache.js';
@@ -58,6 +58,7 @@ interface KugPayload {generatedAt?:string;sources:KugSource[];periods:KugPeriod[
 const personalization=readPersonalization();
 const initial=readInitialProfile();
 let reloadSequence=0;
+let loadedScheduleGroup='';
 const observedSnapshotGroups=new WeakMap<object,Set<string>>();
 let profileGradientDraft='',scheduleGradientDraft='',scheduleColorDraft='#4059c7',schedulePaletteMode:AccentStyle='solid';
 let profileAccentStyleDraft:AccentStyle='solid',paletteTarget:{slot:'double1'|'double2'}|{subject:string}|null=null,currentLessonChanges:LessonChangeRef[]=[],detailEvent:CalendarEvent|null=null,departureRef:LessonChangeRef|null=null;
@@ -134,43 +135,68 @@ function rangeDates():{from:string;to:string;dates:string[]}{
   const dates=weekDates(startOfWeek(state.focusDate));return{from:dates[0]!,to:dates[6]!,dates:state.view==='agenda'||state.view==='list'?dates:dates};
 }
 function localMidnightUtc(date:string){return localDateTimeToUtc(`${date}T00:00`,state.timezone);}
+let preparedSemester:{scope:string;official:ScheduleEvent[];cycles:ScheduleWeeklyBlock[];imports:ImportedPractice[]|null;events:CalendarEvent[]}|undefined;
 function getPreparedEvents(personalEvents:PersonalEvent[]=state.personal):CalendarEvent[]{
-  const selected=[...state.official,...expandPracticeCycles(state.weeklyBlocks.filter(e=>e.group===state.profile.group))].filter(e=>!hasImportedPracticeOverlap(e,importsPracticeSchedule()?state.importedPractices:[])&&eventAppliesToGroup(e,{...state.profile,stream:streamForGroup(state.profile.program,state.profile.group)})).flatMap(e=>displayScheduleParts(e)).map(e=>scheduleToCalendarEvent({...e,teacher:state.personalization.subjectTeachers[subjectColorKey(e.subject)]||e.teacher},state.timezone));
-  const imported=(importsPracticeSchedule()?state.importedPractices:[]).flatMap(importedPracticeCalendar);const personal=personalEvents.map(e=>({id:e.id,kind:'personal' as const,title:e.title,description:e.description??'',category:e.category,status:e.status,startAt:e.startAt,endAt:e.endAt,timeZone:e.timeZone,allDay:e.allDay,location:e.location??'',meetingUrl:e.meetingUrl,attendees:e.attendees,recurrence:e.recurrence,seriesId:e.seriesId,readOnly:false}));const combined:CalendarEvent[]=[...selected,...imported,...personal];
-  return describeLessons(combined,state.profile.group);
+  const {profile,official,weeklyBlocks:cycles,timezone}=state;
+  const teachers=state.personalization.subjectTeachers;
+  const imports=importsPracticeSchedule()?state.importedPractices:null;
+  const scope=JSON.stringify([profile.program,profile.course,profile.group,timezone,teachers]);
+  if(preparedSemester?.scope!==scope||preparedSemester.official!==official||preparedSemester.cycles!==cycles||preparedSemester.imports!==imports){
+    const group={...profile,stream:streamForGroup(profile.program,profile.group)};
+    const selected=[...official,...expandPracticeCycles(cycles.filter(e=>e.group===profile.group))]
+      .filter(e=>eventAppliesToGroup(e,group)&&(!imports||!hasImportedPracticeOverlap(e,imports)))
+      .flatMap(displayScheduleParts)
+      .map(e=>scheduleToCalendarEvent({...e,teacher:teachers[subjectColorKey(e.subject)]||e.teacher},timezone));
+    const imported=imports?.flatMap(importedPracticeCalendar)??[];
+    preparedSemester={scope,official,cycles,imports,events:describeLessons([...selected,...imported],profile.group)};
+  }
+  return [...preparedSemester.events,...personalEvents.map(calendarPersonal)];
 }
+const subjectOrder=new Intl.Collator('ru');
+let preparedAssessments:{snapshot:AssessmentSnapshot|null;group:string;events:CalendarEvent[]}|undefined;
 function getDisplayEvents():CalendarEvent[]{
   if(state.scheduleMode==='kug')return [];
-  return [...getPreparedEvents(),...assessmentEvents(assessmentSnapshot,state.profile)].filter(e=>{
-    if(state.search&&!`${e.title??(('subject' in e)?e.subject:'')} ${e.kind==='schedule'?publicSearchText(e.title??e.subject??''):''} ${publicSearchText(e.location??'','address')} ${e.teacher??''} ${e.category??''} ${e.topic?.titles.map(t=>publicSearchText(t)).join(' ')??''} ${e.assessment?'сессия session аттестация':''}`.toLowerCase().includes(state.search.toLowerCase()))return false;
+  const group=historyProfileKey(historyProfile());
+  if(preparedAssessments?.snapshot!==assessmentSnapshot||preparedAssessments.group!==group){
+    preparedAssessments={snapshot:assessmentSnapshot,group,events:assessmentEvents(assessmentSnapshot,state.profile)};
+  }
+  const query=state.search.toLowerCase();
+  return [...getPreparedEvents(),...preparedAssessments.events].filter(e=>{
+    if(query&&!`${e.title??(('subject' in e)?e.subject:'')} ${e.kind==='schedule'?publicSearchText(e.title??e.subject??''):''} ${publicSearchText(e.location??'','address')} ${e.teacher??''} ${e.category??''} ${e.topic?.titles.map(t=>publicSearchText(t)).join(' ')??''} ${e.assessment?'сессия session аттестация':''}`.toLowerCase().includes(query))return false;
     if(state.type!=='all'&&e.type!==state.type)return false;
     if(state.statusFilter!=='all'&&(e.status??'planned')!==state.statusFilter)return false;
     if(state.categoryFilter!=='all'&&(e.category??'personal')!==state.categoryFilter)return false;
     return true;
-  }).sort((a,b)=>a.startAt.localeCompare(b.startAt)||String(a.title??a.subject).localeCompare(String(b.title??b.subject),'ru'));
+  }).sort((a,b)=>a.startAt.localeCompare(b.startAt)||subjectOrder.compare(eventSubject(a),eventSubject(b)));
 }
-async function reloadEvents(){
+async function reloadEvents(periodOnly=false){
   const sequence=++reloadSequence;
-  const requestedProgram=state.profile.program,requestedCourse=state.profile.course;
-  state.status='loading';state.message='Загружаем расписание и личные события…';renderShell();renderSchedule();
-  try{
-    const result=await loadSchedule(requestedProgram,requestedCourse);
-    if(sequence!==reloadSequence)return;
-    state.official=Array.isArray(result.events)?result.events:[];
-    state.weeklyBlocks=Array.isArray(result.weeklyBlocks)?result.weeklyBlocks:[];
-    state.coverage=result.coverage??null;
-    state.status=result.status;
-    state.message=result.message||'Расписание загружено.';
-    const scope=historyProfileKey(historyProfile()),observed=observedSnapshotGroups.get(result)??new Set<string>();
-    if(!observed.has(scope)){
-      const historyResult=recordGroupScheduleCheck(historyProfile(),result);
-      historyNotice=historyResult==='storage-error'?'Расписание загружено, но история не сохранилась. Проверьте свободное место в хранилище устройства.':historyResult==='ignored'?'Свежий полный снимок группы не подтверждён. История сохранена без изменений.':'';
-      if(historyResult!=='storage-error')observed.add(scope);observedSnapshotGroups.set(result,observed);
+  const requested={...state.profile};
+  const group=historyProfileKey(historyProfile());
+  const reuseSchedule=periodOnly&&group===loadedScheduleGroup&&state.status!=='loading';
+  if(!reuseSchedule){
+    loadedScheduleGroup='';
+    state.status='loading';state.message='Загружаем расписание и личные события…';
+    renderShell();if(state.page==='schedule')renderSchedule();
+    try{
+      const result=await loadSchedule(requested.program,requested.course);
+      if(sequence!==reloadSequence)return;
+      state.official=Array.isArray(result.events)?result.events:[];
+      state.weeklyBlocks=Array.isArray(result.weeklyBlocks)?result.weeklyBlocks:[];
+      state.coverage=result.coverage??null;
+      state.status=result.status;
+      state.message=result.message||'Расписание загружено.';
+      const scope=historyProfileKey(historyProfile()),observed=observedSnapshotGroups.get(result)??new Set<string>();
+      if(!observed.has(scope)){
+        const historyResult=recordGroupScheduleCheck(historyProfile(),result);
+        historyNotice=historyResult==='storage-error'?'Расписание загружено, но история не сохранилась. Проверьте свободное место в хранилище устройства.':historyResult==='ignored'?'Свежий полный снимок группы не подтверждён. История сохранена без изменений.':'';
+        if(historyResult!=='storage-error')observed.add(scope);observedSnapshotGroups.set(result,observed);
+      }
+    }catch(error){
+      if(sequence!==reloadSequence)return;
+      state.official=[];state.weeklyBlocks=[];state.status='error';
+      state.message=`Не удалось загрузить расписание: ${error instanceof Error?error.message:'неизвестная ошибка'}`;
     }
-  }catch(error){
-    if(sequence!==reloadSequence)return;
-    state.official=[];state.status='error';
-    state.message=`Не удалось загрузить расписание: ${error instanceof Error?error.message:'неизвестная ошибка'}`;
   }
   try{
     const range=rangeDates();const from=localMidnightUtc(range.from);const to=localMidnightUtc(addDays(range.to,1));
@@ -182,25 +208,31 @@ async function reloadEvents(){
     state.personal=[];
     state.message+=` Личные события не загружены: ${error instanceof Error?error.message:'ошибка'}`;
   }
-  try{
-    const range=rangeDates();
-    const [rows,count]=canImportPracticeSchedule()?await Promise.all([
-      listImportedPractices(state.profile.program,state.profile.course,state.profile.group,'0001-01-01','9999-12-31'),
-      countImportedPractices(state.profile.program,state.profile.course,state.profile.group)
-    ]):[[],0] as [ImportedPractice[],number];
-    if(sequence!==reloadSequence)return;
-    state.importedPractices=rows;state.importedPracticeCount=count;
-  }catch(error){
-    if(sequence!==reloadSequence)return;
-    state.importedPractices=[];state.importedPracticeCount=0;
-    state.message+=` Импортированные ПЗ не загружены: ${error instanceof Error?error.message:'ошибка'}`;
+  if(!reuseSchedule){
+    try{
+      const rows=requested.course>=4
+        ?await listImportedPractices(requested.program,requested.course,requested.group,'0001-01-01','9999-12-31')
+        :[];
+      if(sequence!==reloadSequence)return;
+      state.importedPractices=rows;state.importedPracticeCount=rows.length;
+    }catch(error){
+      if(sequence!==reloadSequence)return;
+      state.importedPractices=[];state.importedPracticeCount=0;
+      state.message+=` Импортированные ПЗ не загружены: ${error instanceof Error?error.message:'ошибка'}`;
+    }
+    loadedScheduleGroup=group;
+    renderShell();
   }
   if(sequence!==reloadSequence)return;
-  window.dispatchEvent(new Event('app:notification-source-change'));renderShell();renderSchedule();renderChangeIndicators();if(state.page==='addresses')renderAddresses();if(state.page==='tomorrow'){renderTomorrow();void refreshHomePersonal();}if(state.page==='home')renderHome();
+  if(!reuseSchedule)window.dispatchEvent(new Event('app:notification-source-change'));
+  if(state.page==='schedule')renderSchedule();
+  if(state.page==='addresses')renderAddresses();
+  if(state.page==='tomorrow'){renderTomorrow();if(!reuseSchedule)void refreshHomePersonal();}
+  if(state.page==='home')renderHome();
 }
 export async function boot(){$('notificationSettingsMount').innerHTML=notificationSettingsMarkup();initNotificationSettings({source:()=>({profile:state.profile,timeZone:state.timezone,events:getPreparedEvents([]),tasks:readTasks(),changes:readGroupHistory(historyProfile())?.batches??[],scheduleReady:!['loading','error','unavailable'].includes(state.status)}),open:target=>{if(target.page==='schedule'&&target.date){state.focusDate=target.date;state.week=mondayOf(target.date);state.view='day';}nav(target.page);if(target.page==='homework'&&target.taskId){const task=readTasks().find(t=>t.id===target.taskId&&taskMatchesProfile(t,state.profile));if(task)openTask('','',task);}},inApp:message=>toast(message.title+' · '+message.body,'success',true)});bindPersonalBackup();initSubjectCombobox();initFirstYearGuide({open:openModal,refresh:refreshControls});initCampusRoutes({open:openModal,refresh:refreshControls});initAddressPhotos(openModal);
  try{const saved=JSON.parse(sessionStorage.getItem('almazov.calendar-position')||'null');if(saved&&saved.profile===JSON.stringify(state.profile)&&Object.hasOwn(VIEW_LABEL,saved.view)&&/^\d{4}-\d{2}-\d{2}$/.test(saved.date)&&Number.isFinite(Date.parse(saved.date))){state.view=saved.view;state.focusDate=saved.date;state.week=mondayOf(saved.date);}}catch{}
-await ensureScheduleCacheVersion(document.documentElement.dataset.buildId??'dev');initTheme();loadAppearance();applyAppearance();ensureProfile();enhanceControls();renderShell();bind();render();const requestedPage=new URLSearchParams(location.search).get('page');if(requestedPage&&(requestedPage==='kug'||document.getElementById(`page-${requestedPage}`)?.classList.contains('page')))nav(requestedPage);window.dispatchEvent(new Event('app:shell-ready'));void loadKugData();void loadAssessments();await reloadEvents();await refreshHomePersonal();await refreshUploadedMaterials();render();window.dispatchEvent(new Event('app:ready'));window.setInterval(()=>{if(state.page==='home')renderHome();if(state.page==='tomorrow'&&preparationDate!==addDays(todayISO(state.timezone),1)){renderTomorrow();void refreshHomePersonal();}},30000);startScheduleRefresh();}
+await ensureScheduleCacheVersion(document.documentElement.dataset.buildId??'dev');initTheme();loadAppearance();applyAppearance();ensureProfile();enhanceControls();renderShell();bind();render();const requestedPage=new URLSearchParams(location.search).get('page');if(requestedPage&&(requestedPage==='kug'||document.getElementById(`page-${requestedPage}`)?.classList.contains('page')))nav(requestedPage);window.dispatchEvent(new Event('app:shell-ready'));void loadKugData();void loadAssessments();await reloadEvents();window.dispatchEvent(new Event('app:ready'));window.setInterval(()=>{if(state.page==='home')renderHome();if(state.page==='tomorrow'&&preparationDate!==addDays(todayISO(state.timezone),1)){renderTomorrow();void refreshHomePersonal();}},30000);startScheduleRefresh();}
 function startScheduleRefresh(){
   const interval=40*60*1000;let lastRefresh=Date.now(),refreshing=false;
   const refresh=async()=>{
@@ -278,16 +310,24 @@ async function loadAssessments(){
   if(state.page==='schedule')renderSchedule();
 }
 
+let calendarPrinting=false;
+let scheduleTaskCounts=new Map<string,number>();
 function renderSchedule(){
  renderChangeIndicators();
  try{sessionStorage.setItem('almazov.calendar-position',JSON.stringify({profile:JSON.stringify(state.profile),view:state.view,date:state.focusDate}));}catch{}
 
   state.tasks=readTasks();
+  scheduleTaskCounts=new Map();
+  for(const task of state.tasks){
+    if(taskIsDone(task)||!taskMatchesProfile(task,state.profile))continue;
+    const key=subjectColorKey(task.subject);
+    scheduleTaskCounts.set(key,(scheduleTaskCounts.get(key)??0)+1);
+  }
   document.querySelectorAll<HTMLElement>('[data-action="import-practices"]').forEach(button=>{button.hidden=!canImportPracticeSchedule();});
   // Empty state is rendered dynamically, so its absence on first render is normal.
   document.getElementById('emptyState')?.remove();
   const allEvents=state.status==='loading'?[]:getDisplayEvents();const range=state.scheduleMode==='kug'&&state.view==='month'?monthRangeDates():rangeDates();
-  const events=allEvents.filter(e=>{try{return overlapsCalendarPeriod(e,range.from,range.to);}catch{return false;}});state.events=events;
+  const {visible:events,byDay,starts}=indexCalendarPeriod(allEvents,range.dates,state.timezone);state.events=events;
   const sessionDates=new Set(events.flatMap(e=>e.assessment?[e.assessment.date]:[]));
   const nextAssessment=$('nextAssessment');
   const sessionHtml=nextAssessmentMarkup(allEvents,range.from,range.to,todayISO('Europe/Moscow'));
@@ -306,18 +346,25 @@ function renderSchedule(){
   document.querySelectorAll<HTMLElement>('[data-schedule-mode]').forEach(b=>b.classList.toggle('active',b.dataset.scheduleMode===state.scheduleMode));const modeNote=document.getElementById('calendarModeNote');if(modeNote)modeNote.textContent=state.scheduleMode==='regular'?'Показываются обычные занятия и личные события.':state.scheduleMode==='kug'?'Сетка дней отмечена периодами учебного года: обучение, практика, аттестация и каникулы.':'Обычные занятия совмещены с цветными отметками периодов КУГ.';
   document.querySelectorAll<HTMLElement>('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===state.view));
   const dates=range.dates.length?range.dates:weekDates(startOfWeek(state.focusDate));
-  $('weekStrip').innerHTML=dates.slice(0,31).map((d,i)=>`<button class="day-pill ${d===todayISO(state.timezone)?'is-today':''} ${sessionDates.has(d)?'has-session':''}" data-jump-date="${d}"><span>${weekdayLabel(d)}</span><b>${d.slice(8,10)}</b><em>${sessionDates.has(d)?'Сессия':events.filter(e=>localDate(e.startAt,state.timezone)===d).length}</em></button>`).join('');
-  if(state.scheduleMode==='kug'&&state.kugStatus==='loading'){
-    $('desktopSchedule').innerHTML=renderSkeleton();$('mobileSchedule').innerHTML=renderMobileSkeleton();
+  const today=todayISO(state.timezone);
+  $('weekStrip').innerHTML=dates.slice(0,31).map(d=>`<button class="day-pill ${d===today?'is-today':''} ${sessionDates.has(d)?'has-session':''}" data-jump-date="${d}"><span>${weekdayLabel(d)}</span><b>${d.slice(8,10)}</b><em>${sessionDates.has(d)?'Сессия':starts.get(d)??0}</em></button>`).join('');
+  const mobile=!calendarPrinting&&document.documentElement.dataset.compactLayout==='true';
+  const calendar=$(mobile?'mobileSchedule':'desktopSchedule');
+  const inactive=$(mobile?'desktopSchedule':'mobileSchedule');
+  if(inactive.firstChild)inactive.replaceChildren();
+  if(state.scheduleMode==='kug'?state.kugStatus==='loading':state.status==='loading'){
+    calendar.innerHTML=mobile?renderMobileSkeleton():renderSkeleton();
   }else if(state.scheduleMode==='kug'&&state.kugStatus==='error'){
-    $('desktopSchedule').innerHTML='<div class="empty-state card"><h3>КУГ временно недоступен</h3><p>Не удалось загрузить периоды. Повторите запрос.</p><button class="btn primary" data-action="kug-retry">Повторить</button></div>';$('mobileSchedule').innerHTML='';
-  }else if(state.status==='loading'&&state.scheduleMode!=='kug'){
-    $('desktopSchedule').innerHTML=renderSkeleton();$('mobileSchedule').innerHTML=renderMobileSkeleton();
+    calendar.innerHTML='<div class="empty-state card"><h3>КУГ временно недоступен</h3><p>Не удалось загрузить периоды. Повторите запрос.</p><button class="btn primary" data-action="kug-retry">Повторить</button></div>';
   }else{
-    const html=state.scheduleMode==='kug'?(state.view==='agenda'||state.view==='list'?renderKugAgenda(range.from,range.to):renderKugGrid(range.dates)):state.view==='month'?renderMonth(events,sessionDates):state.view==='agenda'?renderAgenda(events):state.view==='list'?renderList(events):renderCardSchedule(events,dates,sessionDates);
+    const html=state.scheduleMode==='kug'?(state.view==='agenda'||state.view==='list'?renderKugAgenda(range.from,range.to):renderKugGrid(range.dates))
+      :state.view==='month'?renderMonth(byDay,dates,sessionDates)
+      :mobile?renderMobile(byDay,dates,sessionDates)
+      :state.view==='agenda'?renderAgenda(byDay,dates)
+      :state.view==='list'?renderList(events):renderCardSchedule(byDay,dates,sessionDates);
     const weekBlocksHtml=renderWeeklyBlocks(weeklyBlocks);
      const importNote=state.scheduleMode==='kug'||!canImportPracticeSchedule()||!state.importedPracticeCount?'':`<aside class="practice-source-note ${state.importedPracticeCount?'has-import':'needs-import'}"><div><b>${state.importedPracticeCount?`${importsPracticeSchedule()?'Импортировано ПЗ':'Импорт сохранён, показано официальное расписание'}: ${state.importedPracticeCount}`:'ПЗ для этой группы ещё не импортированы'}</b><small>Лекции берутся с официального сайта. Ваши ПЗ заменяют официальные только в совпадающее время. Файл группы ${esc(state.profile.group||'не выбрана')} хранится на этом устройстве.</small></div><button class="btn small" data-action="toggle-practice-import">${importsPracticeSchedule()?'Использовать официальное':'Включить свой импорт'}</button><button class="btn small" data-action="import-practices">${state.importedPracticeCount?'Обновить ПЗ':'Загрузить файл ПЗ'}</button></aside>`;
-    $('desktopSchedule').innerHTML=importNote+weekBlocksHtml+html;$('mobileSchedule').innerHTML=importNote+weekBlocksHtml+(state.scheduleMode==='kug'||state.view==='month'?html:renderMobile(events,dates,sessionDates));
+    calendar.innerHTML=importNote+weekBlocksHtml+html;
   }
   $('dataHealthTitle').textContent=state.status==='live'?'Источник актуален':state.status==='cache'?'Локальный snapshot':state.status==='loading'?'Загрузка…':state.status==='partial'?'Частичные данные':state.status==='error'||state.status==='unavailable'?'Источник недоступен':'Источник доступен';
   const selectedCoverage=state.coverage?.streams?.[streamForGroup(state.profile.program,state.profile.group)??'']?.groups?.[state.profile.group]??state.coverage?.groups?.[state.profile.group];
@@ -363,17 +410,12 @@ function kugKindLabel(kind:string){return ({study:'Обучение',assessment:
 function kugTags(date:string){if(state.scheduleMode!=='combined')return '';return kugPeriodsFor(date).map(p=>`<span class="kug-day-tag kug-${esc(p.kind)}" title="${esc(p.label)}: ${esc(kugDay(p.start))} — ${esc(kugDay(p.end))}">${esc(p.label)}</span>`).join('');}
 function renderKugGrid(dates:string[]){const month=state.view==='month';const columns=month?7:Math.max(1,dates.length);const heads=month?DAYS:dates.map(weekdayLabel);return `<div class="kug-calendar-grid" style="--kug-columns:${columns}">${heads.map(d=>`<div class="month-head">${d}</div>`).join('')}${dates.map(d=>{const periods=kugPeriodsFor(d);return `<article class="kug-calendar-cell ${d.slice(0,7)!==state.focusDate.slice(0,7)?'muted-month':''} ${d===todayISO(state.timezone)?'today':''}"><span class="kug-day-number">${d.slice(8,10)}</span><div class="kug-calendar-tags">${periods.map(p=>`<span class="kug-day-tag kug-${esc(p.kind)}" title="${esc(p.label)} · ${esc(kugDay(p.start))} — ${esc(kugDay(p.end))}">${esc(p.label)}</span>`).join('')||'<span class="kug-no-period">—</span>'}</div></article>`;}).join('')}</div>`;}
 function renderKugAgenda(from:string,to:string){const periods=activeKugPeriods().filter(p=>p.start<=to&&p.end>=from).sort((a,b)=>a.start.localeCompare(b.start));return `<div class="agenda-list kug-agenda-list">${periods.map(p=>`<article class="agenda-item card kug-agenda-period kug-${esc(p.kind)}"><time>${esc(kugDay(p.start))}<br><b>${esc(kugDay(p.end))}</b></time><div><span class="eyebrow">${esc(kugKindLabel(p.kind))}</span><h3>${esc(p.label)}</h3><p>${esc(p.program??state.profile.program)} · ${esc(String(p.course))} курс</p></div>${p.sourceUrl?`<a class="btn small" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Источник ↗</a>`:''}</article>`).join('')||'<div class="empty-state card"><h3>Периодов КУГ нет</h3><p>В выбранном диапазоне не найдено периодов.</p></div>'}</div>`;}
-function overlapsCalendarPeriod(event:CalendarEvent,from:string,to:string){
-  if(event.assessment)return event.assessment.date>=from&&event.assessment.date<=to;
-  return localDate(event.startAt,state.timezone)<=to&&localDate(event.endAt,state.timezone)>=from;
-}
-function visibleSegments(events:CalendarEvent[],date:string){return events.filter(e=>overlapsCalendarPeriod(e,date,date));}
-function renderCardSchedule(events:CalendarEvent[],dates:string[],sessionDates:Set<string>){
+function renderCardSchedule(byDay:Map<string,CalendarEvent[]>,dates:string[],sessionDates:Set<string>){
   const today=todayISO(state.timezone);
   const columns=Math.max(1,dates.length);
   return `<div class="schedule-card-grid ${columns===1?'single-day':''}" style="--schedule-days:${columns}">${dates.map(date=>{
     const departures=departuresOnDate(currentLessonChanges,date);
-    const dayEvents=visibleSegments(events,date).sort((a,b)=>a.startAt.localeCompare(b.startAt)||eventSubject(a).localeCompare(eventSubject(b),'ru'));
+    const dayEvents=byDay.get(date)??[];
     const labels=sessionDates.has(date)?'Сессия':dayEvents.length===1?'1 занятие':`${dayEvents.length} событий`;
     return `<section class="schedule-day-card ${sessionDates.has(date)?'has-session':''} ${date===today?'today':''}" data-drop-date="${date}">
       <header class="schedule-day-head"><div><span>${weekdayLabel(date)}${date===today?' · Сегодня':''}</span><h3>${esc(longDateRu(date))}</h3><small>${labels}</small></div><button class="schedule-day-add" type="button" data-action="new-event" data-jump-date="${date}" aria-label="Создать событие ${esc(longDateRu(date))}">＋</button></header>
@@ -405,13 +447,20 @@ function eventHalfMarkup(e:CalendarEvent,compact=false){const number=lessonNumbe
 function eventSubject(e:CalendarEvent){return String(e.title??(('subject' in e)?e.subject:''));}
 function subjectColor(e:CalendarEvent){return state.personalization.subjectColors[subjectColorKey(eventSubject(e))]||'';}
 function subjectAppearance(e:CalendarEvent){const key=subjectColorKey(eventSubject(e)),color=subjectColor(e),gradient=state.personalization.subjectGradients?.[key];return `${color?`--subject-color:${color};`:''}${gradient?`--subject-paint:${gradientBackground(gradient)};--subject-top-size:12px;--subject-side-size:1px;`:''}`;}
-function taskBadge(subject:string){const key=subjectColorKey(subject);const n=state.tasks.filter(t=>!taskIsDone(t)&&taskMatchesProfile(t,state.profile)&&subjectColorKey(t.subject)===key).length;return n?`<span class="homework-badge" title="Активных заданий: ${n}">ДЗ ${n}</span>`:'';}
-function renderMobile(events:CalendarEvent[],dates:string[],sessionDates:Set<string>){return `<div class="mobile-days">${dates.map(d=>`<section class="mobile-day ${sessionDates.has(d)?'has-session':''} ${d===todayISO(state.timezone)?'today':''}" data-drop-date="${d}"><header><div><span>${weekdayLabel(d)}</span><h3>${longDateRu(d)}</h3></div><b>${sessionDates.has(d)?'Сессия':visibleSegments(events,d).length}</b></header>${kugTags(d)?`<div class="kug-mobile-day-tags">${kugTags(d)}</div>`:''}<div class="mobile-event-list">${visibleSegments(events,d).map(e=>{if(e.assessment)return assessmentCardMarkup(e);const st=e.allDay?'Весь день':localDate(e.startAt,state.timezone)===d?localTime(e.startAt,state.timezone):'00:00';const en=e.allDay?'':localDate(e.endAt,state.timezone)===d?localTime(e.endAt,state.timezone):'24:00';const title=e.title??(('subject' in e)?e.subject:'');return `<div class="mobile-event-wrap"><button class="mobile-event ${e.kind==='personal'?'personal':'official'}" data-open-event="${esc(e.id)}" style="${subjectAppearance(e)}"><span class="mobile-lesson-kind lesson-kind-pill lesson-kind-${e.kind==='personal'?'personal':e.type||'other'}">${icon(e.type==='lecture'?'books':e.type==='practice'?'medicine':e.type==='lab'?'flask':'calendar')}${e.kind==='personal'?'Личное':e.type==='practice'?'ПЗ':e.type==='lecture'?'Лекция':e.type==='lab'?'Лабораторная':e.type==='assessment'?'Контроль':'Занятие'}</span><span class="mobile-event-time">${e.allDay?'Весь день':`${st}–${en}`}</span><span class="mobile-event-title">${eventHalfMarkup(e,true)}<strong><span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(String(title))}</span></strong>${taskBadge(String(title))}</span>${lessonTopicMarkup(e)}${lessonPlaceMarkup(e.location,e.kind==='schedule')}</button>${lessonChangeBadge(e,currentLessonChanges)}${e.kind==='schedule'?`<button type="button" class="mobile-homework-link" data-homework-from-event="${esc(e.id)}">＋ Записать ДЗ</button>`:''}</div>`;}).join('')||(departuresOnDate(currentLessonChanges,d).length||sessionDates.has(d)?'':'<div class="day-empty">Свободный день</div>')}${departuresOnDate(currentLessonChanges,d).map(departureMarkup).join('')}</div></section>`).join('')}</div>`;}
-function renderMonth(events:CalendarEvent[],sessionDates:Set<string>){
-  const {dates}=rangeDates();
+function taskBadge(subject:string){const n=scheduleTaskCounts.get(subjectColorKey(subject));return n?`<span class="homework-badge" title="Активных заданий: ${n}">ДЗ ${n}</span>`:'';}
+function renderMobile(byDay:Map<string,CalendarEvent[]>,dates:string[],sessionDates:Set<string>){
+  const today=todayISO(state.timezone);
+  return `<div class="mobile-days">${dates.map(d=>{
+    const dayEvents=byDay.get(d)??[];
+    const departures=departuresOnDate(currentLessonChanges,d);
+    const tags=kugTags(d);
+    return `<section class="mobile-day ${sessionDates.has(d)?'has-session':''} ${d===today?'today':''}" data-drop-date="${d}"><header><div><span>${weekdayLabel(d)}</span><h3>${longDateRu(d)}</h3></div><b>${sessionDates.has(d)?'Сессия':dayEvents.length}</b></header>${tags?`<div class="kug-mobile-day-tags">${tags}</div>`:''}<div class="mobile-event-list">${dayEvents.map(e=>{if(e.assessment)return assessmentCardMarkup(e);const st=e.allDay?'Весь день':localDate(e.startAt,state.timezone)===d?localTime(e.startAt,state.timezone):'00:00';const en=e.allDay?'':localDate(e.endAt,state.timezone)===d?localTime(e.endAt,state.timezone):'24:00';const title=e.title??(('subject' in e)?e.subject:'');return `<div class="mobile-event-wrap"><button class="mobile-event ${e.kind==='personal'?'personal':'official'}" data-open-event="${esc(e.id)}" style="${subjectAppearance(e)}"><span class="mobile-lesson-kind lesson-kind-pill lesson-kind-${e.kind==='personal'?'personal':e.type||'other'}">${icon(e.type==='lecture'?'books':e.type==='practice'?'medicine':e.type==='lab'?'flask':'calendar')}${e.kind==='personal'?'Личное':e.type==='practice'?'ПЗ':e.type==='lecture'?'Лекция':e.type==='lab'?'Лабораторная':e.type==='assessment'?'Контроль':'Занятие'}</span><span class="mobile-event-time">${e.allDay?'Весь день':`${st}–${en}`}</span><span class="mobile-event-title">${eventHalfMarkup(e,true)}<strong><span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(String(title))}</span></strong>${taskBadge(String(title))}</span>${lessonTopicMarkup(e)}${lessonPlaceMarkup(e.location,e.kind==='schedule')}</button>${lessonChangeBadge(e,currentLessonChanges)}${e.kind==='schedule'?`<button type="button" class="mobile-homework-link" data-homework-from-event="${esc(e.id)}">＋ Записать ДЗ</button>`:''}</div>`;}).join('')||(departures.length||sessionDates.has(d)?'':'<div class="day-empty">Свободный день</div>')}${departures.map(departureMarkup).join('')}</div></section>`;
+  }).join('')}</div>`;
+}
+function renderMonth(byDay:Map<string,CalendarEvent[]>,dates:string[],sessionDates:Set<string>){
   const today=todayISO(state.timezone);
   return `<div class="month-grid">${DAYS.map(d=>`<div class="month-head">${d}</div>`).join('')}${dates.map(d=>{
-    const dayEvents=visibleSegments(events,d);
+    const dayEvents=byDay.get(d)??[];
     const classes=dayEvents.filter(e=>!e.assessment);
     const assessments=dayEvents.filter(e=>e.assessment).map(assessmentMonthMarkup).join('');
     return `<button class="month-cell ${sessionDates.has(d)?'has-session':''} ${d.slice(0,7)!==state.focusDate.slice(0,7)?'muted-month':''} ${d===today?'today':''}" data-jump-date="${d}">
@@ -422,7 +471,7 @@ function renderMonth(events:CalendarEvent[],sessionDates:Set<string>){
     </button>`;
   }).join('')}</div>`;
 }
-function renderAgenda(events:CalendarEvent[]){const dates=rangeDates().dates;return `<div class="agenda-list">${state.scheduleMode==='combined'?dates.map(d=>kugTags(d)?`<div class="kug-agenda-day"><b>${esc(longDateRu(d))}</b>${kugTags(d)}</div>`:'').join(''):''}${dates.flatMap(d=>visibleSegments(events,d).map(e=>({d,e}))).sort((a,b)=>a.d.localeCompare(b.d)||a.e.startAt.localeCompare(b.e.startAt)).map(({d,e})=>e.assessment?assessmentCardMarkup(e,true):`<article class="agenda-item card" data-open-event="${esc(e.id)}" role="button" tabindex="0" style="${subjectAppearance(e)}"><time>${esc(longDateRu(d))}<br><b>${e.allDay?'Весь день':localTime(e.startAt,state.timezone)}</b></time><div><span class="eyebrow">${e.kind==='personal'?'Личное':'Официальное'}</span><h3>${eventHalfMarkup(e,true)}<span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(String(e.title??(('subject' in e)?e.subject:'')))}</span> ${taskBadge(eventSubject(e))}</h3>${lessonTopicMarkup(e)}<span class="lesson-card-facts">${lessonTypeMarkup(e)}${lessonPlaceMarkup(e.location,e.kind==='schedule')}</span>${e.kind==='schedule'?`<button class="btn small event-homework-link" data-homework-from-event="${esc(e.id)}">＋ Записать ДЗ</button>`:''}</div><div><span class="status-badge">${STATUS_LABEL[e.status??'planned']}</span></div></article>`).join('')||'<div class="empty-state card"><h3>Пустая повестка</h3><p>В выбранном периоде нет событий.</p></div>'}</div>`;}
+function renderAgenda(byDay:Map<string,CalendarEvent[]>,dates:string[]){return `<div class="agenda-list">${state.scheduleMode==='combined'?dates.map(d=>kugTags(d)?`<div class="kug-agenda-day"><b>${esc(longDateRu(d))}</b>${kugTags(d)}</div>`:'').join(''):''}${dates.flatMap(d=>(byDay.get(d)??[]).map(e=>({d,e}))).map(({d,e})=>e.assessment?assessmentCardMarkup(e,true):`<article class="agenda-item card" data-open-event="${esc(e.id)}" role="button" tabindex="0" style="${subjectAppearance(e)}"><time>${esc(longDateRu(d))}<br><b>${e.allDay?'Весь день':localTime(e.startAt,state.timezone)}</b></time><div><span class="eyebrow">${e.kind==='personal'?'Личное':'Официальное'}</span><h3>${eventHalfMarkup(e,true)}<span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(String(e.title??(('subject' in e)?e.subject:'')))}</span> ${taskBadge(eventSubject(e))}</h3>${lessonTopicMarkup(e)}<span class="lesson-card-facts">${lessonTypeMarkup(e)}${lessonPlaceMarkup(e.location,e.kind==='schedule')}</span>${e.kind==='schedule'?`<button class="btn small event-homework-link" data-homework-from-event="${esc(e.id)}">＋ Записать ДЗ</button>`:''}</div><div><span class="status-badge">${STATUS_LABEL[e.status??'planned']}</span></div></article>`).join('')||'<div class="empty-state card"><h3>Пустая повестка</h3><p>В выбранном периоде нет событий.</p></div>'}</div>`;}
 function renderList(events:CalendarEvent[]){return `<div class="event-table card"><div class="table-head"><span>Дата</span><span>Время</span><span>Событие</span><span>Тип</span><span>Статус</span></div>${events.map(e=>e.assessment?assessmentCardMarkup(e,true):`<div class="table-row" data-open-event="${esc(e.id)}" role="button" tabindex="0" style="${subjectAppearance(e)}"><span>${esc(localDate(e.startAt,state.timezone))}${state.scheduleMode==='combined'&&kugTags(localDate(e.startAt,state.timezone))?`<small class="list-kug-tags">${kugTags(localDate(e.startAt,state.timezone))}</small>`:''}</span><span>${e.allDay?'Весь день':`${esc(localTime(e.startAt,state.timezone))}–${esc(localTime(e.endAt,state.timezone))}`}</span><strong class="list-event-title">${eventHalfMarkup(e,true)}<span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(String(e.title??(('subject' in e)?e.subject:'')))}</span>${lessonTopicMarkup(e)}${e.kind==='schedule'?`<button type="button" class="event-homework-link" data-homework-from-event="${esc(e.id)}">＋ ДЗ</button>`:''}</strong><span>${lessonTypeMarkup(e)}</span><span>${STATUS_LABEL[e.status??'planned']}</span></div>`).join('')||'<div class="empty-table">Нет событий</div>'}</div>`;}
 function taskStatusLabel(status:HomeworkStatus){return status==='todo'?'К выполнению':status==='in_progress'?'В процессе':'Завершено';}
 function priorityLabel(priority:string){return priority==='high'?'Высокий':priority==='low'?'Низкий':'Средний';}
@@ -779,6 +828,10 @@ function openEventDetail(e:CalendarEvent){
 }
 async function handleSupportSubmit(form:HTMLFormElement){const subject=($('ticketSubject') as HTMLInputElement).value.trim(),description=($('ticketDescription') as HTMLTextAreaElement).value.trim();if(subject.length<3||description.length<5){$('ticketNotice').textContent='Заполните тему и подробное описание.';return;}const files=Array.from(($('ticketFiles') as HTMLInputElement).files??[]);try{const attachments=await Promise.all(files.slice(0,5).map(fileToAttachment));const t=await createTicket({subject,description,category:($('ticketCategory') as HTMLSelectElement).value,priority:($('ticketPriority') as HTMLSelectElement).value,attachments});state.ticketList=[t,...state.ticketList.filter(x=>x.id!==t.id)];state.ticketSelected=t.id;form.reset();$('ticketNotice').textContent='';renderSupport();toast(`Сохранено локально: ${t.number}`);}catch(error){$('ticketNotice').textContent=error instanceof Error?error.message:'Не удалось сохранить запись.';}}
 function bind(){
+ window.addEventListener('app:calendar-layout-change',()=>{if(state.page==='schedule')renderSchedule();});
+ window.addEventListener('beforeprint',()=>{calendarPrinting=true;renderSchedule();});
+ window.addEventListener('afterprint',()=>{calendarPrinting=false;renderSchedule();});
+ let scheduleSearchFrame=0;
  window.addEventListener('app:language-change',()=>{render();});
  window.addEventListener('app:public-language-ready',()=>{render();if(state.page==='addresses')renderAddresses();});
  $('preparationForm').addEventListener('submit',event=>{event.preventDefault();const input=$('preparationText') as HTMLInputElement,text=input.value.trim();if(!text)return;try{const current=readPersonalization();state.personalization=updatePersonalization({preparationItems:[...(current.preparationItems??[]),{id:crypto.randomUUID(),...state.profile,date:addDays(todayISO(state.timezone),1),text,done:false,createdAt:new Date().toISOString()}]});input.value='';$('preparationNotice').textContent='Добавлено в список на завтра';renderPreparationChecklist();input.focus();}catch(error){$('preparationNotice').textContent=error instanceof Error?error.message:'Не удалось сохранить список.';}});
@@ -791,7 +844,7 @@ function bind(){
  document.addEventListener('click',async e=>{const origin=e.target instanceof Element?e.target:null;if(origin?.classList.contains('modal-backdrop')){const backdrop=origin as HTMLElement;if(backdrop.classList.contains('open'))closeModal(backdrop.id);return;}const target=origin?.closest<HTMLElement>('[data-action],[data-accent-color],[data-gradient-id],[data-schedule-palette-mode],[data-accent-style],[data-page],[data-view],[data-schedule-mode],[data-theme-choice],[data-pick-program],[data-task-edit],[data-task-delete],[data-task-toggle],[data-task-status],[data-task-attachment],[data-jump-date],[data-session-date],[data-open-event],[data-homework-from-event],[data-ticket],[data-faq-category],[data-faq-open],[data-subject-color-trigger],[data-duration-adjust],[data-avatar-preset],[data-material-delete],[data-material-open],[data-material-download],[data-library-more],[data-library-retry],[data-material-favorite],[data-topic-subject],[data-topic-more],[data-topic-retry]');if(!target)return;const action=target.dataset.action;
  if(target.dataset.sessionDate){
    state.focusDate=target.dataset.sessionDate;state.week=mondayOf(state.focusDate);state.view='day';
-   await reloadEvents();
+   await reloadEvents(true);
    const card=Array.from($('scheduleRoot').querySelectorAll<HTMLButtonElement>('.session-card')).find(button=>button.getClientRects().length);
    card?.scrollIntoView({block:'nearest'});card?.focus({preventScroll:true});return;
  }
@@ -822,17 +875,17 @@ function bind(){
   if(target.hasAttribute('data-library-more')){resourceLimit+=24;renderResources();return;}
   if(target.hasAttribute('data-library-retry')){void loadFirstCourseLibrary();renderResources();return;}
   if(target.dataset.materialFavorite){const id=target.dataset.materialFavorite;if(materialFavorites.has(id))materialFavorites.delete(id);else materialFavorites.add(id);try{localStorage.setItem(materialFavoriteKey,JSON.stringify([...materialFavorites]));}catch{toast('Избранное доступно до закрытия приложения: хранилище недоступно','error');}renderResources();return;}
-  if(target.dataset.topicSubject){closeAllModals();openTopicLibrary(target.dataset.topicSubject);return;}if(target.hasAttribute('data-topic-more')){topicLibraryLimit+=12;void renderTopicLibrary();return;}if(target.hasAttribute('data-topic-retry')){void renderTopicLibrary();return;}if(target.dataset.page){nav(target.dataset.page);return;}if(target.dataset.homeworkFromEvent){openTaskFromEvent(target.dataset.homeworkFromEvent);return;}if(target.dataset.materialDownload){void downloadUploadedMaterial(target.dataset.materialDownload,false);return;}if(target.dataset.materialOpen){void downloadUploadedMaterial(target.dataset.materialOpen,true);return;}if(target.dataset.scheduleMode){state.scheduleMode=target.dataset.scheduleMode as ScheduleMode;if(state.scheduleMode==='kug')state.view='month';renderSchedule();renderSettings();return;}if(target.dataset.durationAdjust){const card=target.closest<HTMLElement>('.calendar-event');const id=card?.dataset.eventId;const ev=id?state.personal.find(x=>x.id===id):undefined;if(!id||!ev)return;const before=toInput(ev);const delta=Number(target.dataset.durationAdjust);const nextEnd=new Date(Date.parse(ev.endAt)+delta*60000);if(!Number.isFinite(nextEnd.getTime())||nextEnd.getTime()<=Date.parse(ev.startAt)){toast('Длительность не может быть меньше 15 минут','error');return;}try{await updatePersonalEvent(id,{...before,endAt:nextEnd.toISOString()},'single');state.undo={id,before,scope:'single',kind:'update'};await reloadEvents();render();showUndo('Длительность изменена');}catch(error){toast(error instanceof Error?error.message:'Не удалось изменить длительность','error');}return;}if(target.dataset.subjectColorTrigger){openSchedulePalette({subject:target.dataset.subjectColorTrigger});return;}if(target.dataset.avatarPreset){state.avatarPresetDraft=target.dataset.avatarPreset;state.avatarDataDraft='';($('avatarUpload') as HTMLInputElement).value='';renderAvatarEditor();return;}if(target.dataset.materialDelete){const id=target.dataset.materialDelete;if(id.startsWith('file-')){try{await deleteFileMaterial(id);state.fileMaterials=state.fileMaterials.filter(m=>m.id!==id);renderResources();toast('Файл удалён из локальной базы');}catch(error){toast(error instanceof Error?error.message:'Не удалось удалить файл','error');}}else{state.personalization=updatePersonalization({materials:state.personalization.materials.filter(m=>m.id!==id)});renderResources();toast('Ссылка удалена');}return;}if(target.dataset.view){state.view=target.dataset.view as ViewMode;await reloadEvents();return;}if(target.dataset.faqCategory){state.faqCategory=target.dataset.faqCategory;renderFaq(state.faqQuery);return;}if(target.dataset.faqOpen){document.getElementById(`faq-${target.dataset.faqOpen}`)?.scrollIntoView({behavior:'smooth',block:'center'});document.getElementById(`faq-${target.dataset.faqOpen}`)?.setAttribute('open','');return;}if(target.dataset.ticket){state.ticketSelected=target.dataset.ticket;await loadTicketDetail(state.ticketSelected);renderSupport();return;}if(target.dataset.openEvent){openEventById(target.dataset.openEvent);return;}
-  if(target.dataset.themeChoice){const mode=target.dataset.themeChoice as 'system'|'light'|'dark';applyTheme(mode);state.theme=mode;renderSettings();return;}if(action==='kug-retry'){void loadKugData();return;}if(action==='toggle-practice-import'){localStorage.setItem(practiceImportPreferenceKey(),String(!importsPracticeSchedule()));render();return;}if(action==='import-practices'){openPracticeImporter();return;}if(action==='save-practice-import'){await commitPracticeImport();return;}if(action==='upload-material'){openMaterialUpload();return;}if(action==='save-uploaded-material'){void saveUploadedMaterial();return;}if(action==='toggle-menu'){document.body.classList.toggle('menu-open');return;}if(action==='check-updates'){window.dispatchEvent(new Event('app:check-update'));toast('Проверяем опубликованную версию…');return;}if(action==='theme'){cycleTheme();state.theme=themeMode();renderSettings();return;}if(action==='today'){state.focusDate=todayISO(state.timezone);state.week=mondayOf(state.focusDate);await reloadEvents();render();if(target.hasAttribute('data-mobile-period'))$('scheduleRoot').scrollIntoView({block:'start',behavior:'instant'});return;}if(action==='prev-period'||action==='next-period'){state.focusDate=shiftCalendarPeriod(state.focusDate,state.view,action==='next-period'?1:-1);state.week=mondayOf(state.focusDate);await reloadEvents();render();if(target.hasAttribute('data-mobile-period'))$('scheduleRoot').scrollIntoView({block:'start',behavior:'instant'});return;}if(action==='refresh-data'){clearScheduleMemory();await reloadEvents();render();return;}if(action==='new-event'){fillEventModal(undefined,target.dataset.jumpDate);return;}if(action==='save-event'){await saveEvent();return;}if(action==='close-modal'){closeAllModals();return;}if(action==='profile'){document.body.classList.remove('menu-open');openProfileModal();return;}if(action==='save-profile'){await saveProfile();return;}if(action==='add-task'){openTask();return;}if(action==='close-task'){closeModal('taskModal');return;}if(action==='save-task'){await saveTask();return;}if(action==='new-material'){openMaterial();return;}if(action==='save-material'){saveMaterial();return;}if(action==='show-all-tasks'){taskScope='all';renderTasks();return;}if(action==='reset-task-filters'){state.taskSearch='';state.taskFilterStatus='all';state.taskFilterSubject='all';taskDueScope='all';($('taskDueFilter') as HTMLSelectElement).value='all';($('taskSearch') as HTMLInputElement).value='';($('taskStatusFilter') as HTMLSelectElement).value='all';renderTasks();return;}if(action==='share-week'){await shareLink();return;}if(action==='export-ics'){exportICS();return;}if(action==='print-schedule'){window.print();return;}if(action==='undo'){await undo();return;}if(action==='edit-opened'){const e=state.personal.find(x=>x.id===state.editingId);closeModal('eventDetailModal');if(e)fillEventModal(e);return;}if(action==='delete-opened'){const id=state.editingId;closeModal('eventDetailModal');await deleteSelected(id);return;}if(action==='save-settings'){try{setTimezone(($('settingsTimezone') as HTMLSelectElement).value);toast('Настройки сохранены');await reloadEvents();render();}catch(error){toast(error instanceof Error?error.message:'Не удалось сохранить настройки','error');}return;}
+  if(target.dataset.topicSubject){closeAllModals();openTopicLibrary(target.dataset.topicSubject);return;}if(target.hasAttribute('data-topic-more')){topicLibraryLimit+=12;void renderTopicLibrary();return;}if(target.hasAttribute('data-topic-retry')){void renderTopicLibrary();return;}if(target.dataset.page){nav(target.dataset.page);return;}if(target.dataset.homeworkFromEvent){openTaskFromEvent(target.dataset.homeworkFromEvent);return;}if(target.dataset.materialDownload){void downloadUploadedMaterial(target.dataset.materialDownload,false);return;}if(target.dataset.materialOpen){void downloadUploadedMaterial(target.dataset.materialOpen,true);return;}if(target.dataset.scheduleMode){state.scheduleMode=target.dataset.scheduleMode as ScheduleMode;if(state.scheduleMode==='kug')state.view='month';renderSchedule();renderSettings();return;}if(target.dataset.durationAdjust){const card=target.closest<HTMLElement>('.calendar-event');const id=card?.dataset.eventId;const ev=id?state.personal.find(x=>x.id===id):undefined;if(!id||!ev)return;const before=toInput(ev);const delta=Number(target.dataset.durationAdjust);const nextEnd=new Date(Date.parse(ev.endAt)+delta*60000);if(!Number.isFinite(nextEnd.getTime())||nextEnd.getTime()<=Date.parse(ev.startAt)){toast('Длительность не может быть меньше 15 минут','error');return;}try{await updatePersonalEvent(id,{...before,endAt:nextEnd.toISOString()},'single');state.undo={id,before,scope:'single',kind:'update'};await reloadEvents();render();showUndo('Длительность изменена');}catch(error){toast(error instanceof Error?error.message:'Не удалось изменить длительность','error');}return;}if(target.dataset.subjectColorTrigger){openSchedulePalette({subject:target.dataset.subjectColorTrigger});return;}if(target.dataset.avatarPreset){state.avatarPresetDraft=target.dataset.avatarPreset;state.avatarDataDraft='';($('avatarUpload') as HTMLInputElement).value='';renderAvatarEditor();return;}if(target.dataset.materialDelete){const id=target.dataset.materialDelete;if(id.startsWith('file-')){try{await deleteFileMaterial(id);state.fileMaterials=state.fileMaterials.filter(m=>m.id!==id);renderResources();toast('Файл удалён из локальной базы');}catch(error){toast(error instanceof Error?error.message:'Не удалось удалить файл','error');}}else{state.personalization=updatePersonalization({materials:state.personalization.materials.filter(m=>m.id!==id)});renderResources();toast('Ссылка удалена');}return;}if(target.dataset.view){state.view=target.dataset.view as ViewMode;await reloadEvents(true);return;}if(target.dataset.faqCategory){state.faqCategory=target.dataset.faqCategory;renderFaq(state.faqQuery);return;}if(target.dataset.faqOpen){document.getElementById(`faq-${target.dataset.faqOpen}`)?.scrollIntoView({behavior:'smooth',block:'center'});document.getElementById(`faq-${target.dataset.faqOpen}`)?.setAttribute('open','');return;}if(target.dataset.ticket){state.ticketSelected=target.dataset.ticket;await loadTicketDetail(state.ticketSelected);renderSupport();return;}if(target.dataset.openEvent){openEventById(target.dataset.openEvent);return;}
+  if(target.dataset.themeChoice){const mode=target.dataset.themeChoice as 'system'|'light'|'dark';applyTheme(mode);state.theme=mode;renderSettings();return;}if(action==='kug-retry'){void loadKugData();return;}if(action==='toggle-practice-import'){localStorage.setItem(practiceImportPreferenceKey(),String(!importsPracticeSchedule()));render();return;}if(action==='import-practices'){openPracticeImporter();return;}if(action==='save-practice-import'){await commitPracticeImport();return;}if(action==='upload-material'){openMaterialUpload();return;}if(action==='save-uploaded-material'){void saveUploadedMaterial();return;}if(action==='toggle-menu'){document.body.classList.toggle('menu-open');return;}if(action==='check-updates'){window.dispatchEvent(new Event('app:check-update'));toast('Проверяем опубликованную версию…');return;}if(action==='theme'){cycleTheme();state.theme=themeMode();renderSettings();return;}if(action==='today'){state.focusDate=todayISO(state.timezone);state.week=mondayOf(state.focusDate);await reloadEvents(true);if(target.hasAttribute('data-mobile-period'))$('scheduleRoot').scrollIntoView({block:'start',behavior:'instant'});return;}if(action==='prev-period'||action==='next-period'){state.focusDate=shiftCalendarPeriod(state.focusDate,state.view,action==='next-period'?1:-1);state.week=mondayOf(state.focusDate);await reloadEvents(true);if(target.hasAttribute('data-mobile-period'))$('scheduleRoot').scrollIntoView({block:'start',behavior:'instant'});return;}if(action==='refresh-data'){clearScheduleMemory();await reloadEvents();render();return;}if(action==='new-event'){fillEventModal(undefined,target.dataset.jumpDate);return;}if(action==='save-event'){await saveEvent();return;}if(action==='close-modal'){closeAllModals();return;}if(action==='profile'){document.body.classList.remove('menu-open');openProfileModal();return;}if(action==='save-profile'){await saveProfile();return;}if(action==='add-task'){openTask();return;}if(action==='close-task'){closeModal('taskModal');return;}if(action==='save-task'){await saveTask();return;}if(action==='new-material'){openMaterial();return;}if(action==='save-material'){saveMaterial();return;}if(action==='show-all-tasks'){taskScope='all';renderTasks();return;}if(action==='reset-task-filters'){state.taskSearch='';state.taskFilterStatus='all';state.taskFilterSubject='all';taskDueScope='all';($('taskDueFilter') as HTMLSelectElement).value='all';($('taskSearch') as HTMLInputElement).value='';($('taskStatusFilter') as HTMLSelectElement).value='all';renderTasks();return;}if(action==='share-week'){await shareLink();return;}if(action==='export-ics'){exportICS();return;}if(action==='print-schedule'){window.print();return;}if(action==='undo'){await undo();return;}if(action==='edit-opened'){const e=state.personal.find(x=>x.id===state.editingId);closeModal('eventDetailModal');if(e)fillEventModal(e);return;}if(action==='delete-opened'){const id=state.editingId;closeModal('eventDetailModal');await deleteSelected(id);return;}if(action==='save-settings'){try{setTimezone(($('settingsTimezone') as HTMLSelectElement).value);toast('Настройки сохранены');await reloadEvents();render();}catch(error){toast(error instanceof Error?error.message:'Не удалось сохранить настройки','error');}return;}
   if(target.dataset.pickProgram){state.profile.program=target.dataset.pickProgram as ProgramCode;state.profile.course=1;state.profile.group=groupsFor(state.profile.program,1)[0]??'';localStorage.setItem('almazov.profile',JSON.stringify(state.profile));setAcademicProfile(state.profile);state.focusDate=todayISO(state.timezone);state.week=mondayOf(state.focusDate);clearScheduleMemory();nav('schedule');await reloadEvents();render();return;}
-  if(target.dataset.taskDelete){if(!confirm(translateText('Удалить задание? Его текст и вложение будут удалены с этого устройства.')))return;try{const old=readTasks().find(t=>t.id===target.dataset.taskDelete);removeTask(target.dataset.taskDelete);if(old?.attachmentId&&!readTasks().some(t=>t.attachmentId===old.attachmentId))void deleteTaskFile(old.attachmentId).catch(()=>{});refreshTaskViews();}catch(error){toast(error instanceof Error?error.message:'Не удалось удалить задание','error');}return;}if(target.dataset.taskToggle){try{const tt=readTasks().find(x=>x.id===target.dataset.taskToggle);if(tt)updateTask(tt.id,{status:taskIsDone(tt)?'todo':'done'});refreshTaskViews();}catch(error){toast(error instanceof Error?error.message:'Не удалось сохранить статус','error');}return;}if(target.dataset.taskAttachment){await downloadTaskAttachment(target.dataset.taskAttachment);return;}if(target.dataset.jumpDate){state.focusDate=target.dataset.jumpDate;state.week=mondayOf(state.focusDate);state.view='day';await reloadEvents();$('scheduleRoot').scrollIntoView({block:'start',behavior:'instant'});return;}
+  if(target.dataset.taskDelete){if(!confirm(translateText('Удалить задание? Его текст и вложение будут удалены с этого устройства.')))return;try{const old=readTasks().find(t=>t.id===target.dataset.taskDelete);removeTask(target.dataset.taskDelete);if(old?.attachmentId&&!readTasks().some(t=>t.attachmentId===old.attachmentId))void deleteTaskFile(old.attachmentId).catch(()=>{});refreshTaskViews();}catch(error){toast(error instanceof Error?error.message:'Не удалось удалить задание','error');}return;}if(target.dataset.taskToggle){try{const tt=readTasks().find(x=>x.id===target.dataset.taskToggle);if(tt)updateTask(tt.id,{status:taskIsDone(tt)?'todo':'done'});refreshTaskViews();}catch(error){toast(error instanceof Error?error.message:'Не удалось сохранить статус','error');}return;}if(target.dataset.taskAttachment){await downloadTaskAttachment(target.dataset.taskAttachment);return;}if(target.dataset.jumpDate){state.focusDate=target.dataset.jumpDate;state.week=mondayOf(state.focusDate);state.view='day';await reloadEvents(true);$('scheduleRoot').scrollIntoView({block:'start',behavior:'instant'});return;}
  });
  const uploadInput=$('fileMaterialInput') as HTMLInputElement;uploadInput.addEventListener('change',()=>updateSelectedFile(uploadInput.files?.[0]));
  const practiceInput=$('practiceImportFile') as HTMLInputElement;practiceInput.addEventListener('change',()=>void previewPracticeImport(practiceInput.files?.[0]));
  const practiceGroupInput=$('practiceImportGroup') as HTMLInputElement;practiceGroupInput.addEventListener('change',()=>{state.practiceImportGroup=practiceGroupInput.value.trim();if(practiceInput.files?.[0])void previewPracticeImport(practiceInput.files[0]);});
  const dropZone=$('materialDropZone');dropZone.addEventListener('dragover',e=>{e.preventDefault();dropZone.classList.add('drag-over');});dropZone.addEventListener('dragleave',()=>dropZone.classList.remove('drag-over'));dropZone.addEventListener('drop',e=>{e.preventDefault();dropZone.classList.remove('drag-over');const file=(e as DragEvent).dataTransfer?.files?.[0];if(!file)return;const transfer=new DataTransfer();transfer.items.add(file);uploadInput.files=transfer.files;updateSelectedFile(file);});
  document.addEventListener('submit',async e=>{if(e.target instanceof HTMLFormElement){}});
- document.addEventListener('input',e=>{const t=e.target as HTMLInputElement|HTMLTextAreaElement;if(t.id==='profileNickname')$('profilePreviewName').setAttribute('translate',($('profileNickname') as HTMLInputElement).value.trim()?'no':'yes');$('profilePreviewName').textContent=t.value.trim()||'Мой профиль';if(t.closest('#eventModal')){saveDraft();}if(t.id==='scheduleSearch'){state.search=t.value;renderSchedule();}if(t.id==='faqSearch'){state.faqQuery=t.value;renderFaq(t.value);}if(t.id==='taskSearch'){state.taskSearch=t.value;renderTasks();}if(t.id==='resourceSearch'){state.resourceSearch=t.value;renderResources();}if(t.id==='double1'){state.double1=t.value;saveAppearance();}if(t.id==='double2'){state.double2=t.value;saveAppearance();}});
+ document.addEventListener('input',e=>{const t=e.target as HTMLInputElement|HTMLTextAreaElement;if(t.id==='profileNickname'){$('profilePreviewName').setAttribute('translate',t.value.trim()?'no':'yes');$('profilePreviewName').textContent=t.value.trim()||'Мой профиль';}if(t.closest('#eventModal')){saveDraft();}if(t.id==='scheduleSearch'){state.search=t.value;if(!scheduleSearchFrame)scheduleSearchFrame=requestAnimationFrame(()=>{scheduleSearchFrame=0;if(state.page==='schedule')renderSchedule();});}if(t.id==='faqSearch'){state.faqQuery=t.value;renderFaq(t.value);}if(t.id==='taskSearch'){state.taskSearch=t.value;renderTasks();}if(t.id==='resourceSearch'){state.resourceSearch=t.value;renderResources();}if(t.id==='double1'){state.double1=t.value;saveAppearance();}if(t.id==='double2'){state.double2=t.value;saveAppearance();}});
  ['programSelect','courseSelect','groupSelect'].forEach(id=>$(id).addEventListener('change',async()=>{await applySelectProfile(id!=='groupSelect');}));
  document.querySelectorAll<HTMLElement>('#typeFilter [data-type]').forEach(b=>b.addEventListener('click',()=>{state.type=b.dataset.type??'all';document.querySelectorAll<HTMLElement>('#typeFilter [data-type]').forEach(x=>x.classList.remove('active'));b.classList.add('active');renderSchedule();}));
  $('statusFilter').addEventListener('change',e=>{state.statusFilter=(e.target as HTMLSelectElement).value;renderSchedule();});$('categoryFilter').addEventListener('change',e=>{state.categoryFilter=(e.target as HTMLSelectElement).value;renderSchedule();});

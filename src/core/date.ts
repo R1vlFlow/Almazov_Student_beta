@@ -1,7 +1,17 @@
 import {locale} from '../i18n/language.js';
 export function parseISODate(date:string):Date{const [y,m,d]=date.split('-').map(Number);return new Date(Date.UTC(y!,m!-1,d));}
-export function formatDateRu(date:string):string{return new Intl.DateTimeFormat(locale(),{day:'2-digit',month:'short'}).format(parseISODate(date)).replace(' г.','');}
-export function longDateRu(date:string):string{return new Intl.DateTimeFormat(locale(),{weekday:'long',day:'numeric',month:'long'}).format(parseISODate(date));}
+const calendarFormats=new Map<string,{short:Intl.DateTimeFormat;long:Intl.DateTimeFormat}>();
+function calendarFormat(){
+ const language=locale();let formats=calendarFormats.get(language);
+ if(!formats){
+  formats={short:new Intl.DateTimeFormat(language,{day:'2-digit',month:'short',timeZone:'UTC'}),
+    long:new Intl.DateTimeFormat(language,{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})};
+  calendarFormats.set(language,formats);
+ }
+ return formats;
+}
+export function formatDateRu(date:string):string{return calendarFormat().short.format(parseISODate(date)).replace(' г.','');}
+export function longDateRu(date:string):string{return calendarFormat().long.format(parseISODate(date));}
 export function weekdayIndex(date:string):number{const d=parseISODate(date).getUTCDay();return d===0?6:d-1;}
 export function mondayOf(date:string):string{const d=parseISODate(date),idx=weekdayIndex(date);d.setUTCDate(d.getUTCDate()-idx);return d.toISOString().slice(0,10);}
 export function addDays(date:string,days:number):string{const d=parseISODate(date);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
@@ -10,7 +20,16 @@ export function weekNumberFromAnchor(date:string,anchorMonday:string):number{con
 export function mondayFromWeek(anchorMonday:string,week:number):string{return addDays(anchorMonday,(week-1)*7);}
 export function academicWeekMap(anchorMonday='2026-08-31',count=52):Record<string,string>{const map:Record<string,string>={};for(let n=1;n<=count;n++)map[String(n)]=mondayFromWeek(anchorMonday,n);return map;}
 export function sameDay(a:string,b:string):boolean{return a===b;}
-export function todayISO(timeZone='Europe/Moscow'):string{return new Intl.DateTimeFormat('en-CA',{timeZone}).format(new Date());}
+const todayFormats=new Map<string,Intl.DateTimeFormat>();
+export function todayISO(timeZone='Europe/Moscow'):string{
+ let format=todayFormats.get(timeZone);
+ if(!format){
+  format=new Intl.DateTimeFormat('en-CA',{timeZone});
+  if(todayFormats.size>=32)todayFormats.clear();
+  todayFormats.set(timeZone,format);
+ }
+ return format.format(new Date());
+}
 
 /** Move by a calendar period, clamping month-end dates to the target month. */
 export function shiftCalendarPeriod(date:string,view:'day'|'workweek'|'week'|'month'|'agenda'|'list',direction:1|-1):string{

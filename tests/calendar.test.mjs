@@ -5,7 +5,22 @@ import {readFile} from 'node:fs/promises';
 const time=await import('../dist/core/time.js');
 const {localDate,localTime,localDateTimeToUtc}=time;
 const {normalizeLiveEvents}=await import('../dist/core/validate.js');
-const {displayScheduleParts}=await import('../dist/core/calendar.js');
+const {displayScheduleParts,indexCalendarPeriod}=await import('../dist/core/calendar.js');
+
+test('the visible calendar preserves ongoing personal events and the official Moscow exam date',()=>{
+  const dates=['2026-12-24','2026-12-25','2026-12-26'];
+  const events=[
+    {id:'overnight',startAt:'2026-12-24T05:00:00Z',endAt:'2026-12-25T09:00:00Z'},
+    {id:'exam',startAt:'2026-12-24T06:00:00Z',endAt:'2026-12-24T06:00:00Z',assessment:{date:'2026-12-24'}},
+    {id:'other',startAt:'2026-12-27T09:00:00Z',endAt:'2026-12-27T10:00:00Z'},
+    {id:'invalid',startAt:'broken',endAt:'broken'}
+  ];
+  const {visible,byDay,starts}=indexCalendarPeriod(events,dates,'America/Los_Angeles');
+  assert.deepEqual(visible.map(e=>e.id),['overnight','exam']);
+  assert.deepEqual(byDay.get('2026-12-24').map(e=>e.id),['overnight','exam']);
+  assert.deepEqual(byDay.get('2026-12-25').map(e=>e.id),['overnight']);
+  assert.equal(starts.get('2026-12-24'),1);
+});
 
 test('timezone conversion preserves Zurich summer time',()=>{
   const utc=localDateTimeToUtc('2026-07-01T10:00','Europe/Zurich');

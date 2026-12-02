@@ -123,7 +123,14 @@ test('English catalogue is local, lazy, versioned and available in offline shell
  assert.ok(runtime.includes("import('./publicMessages.js')"));assert.ok(!/fetch\(|translate\.google|api[_-]?key|ctranslate/i.test(runtime));
  assert.ok(sw.includes(`./i18n/publicMessages.js?v=${build}`));
  if(JSON.parse(await readFile('dist/version.json','utf8')).minified){
-  assert.ok(main.includes(`import("./i18n/publicMessages.js?v=${build}")`));
-  assert.ok(!main.includes('Gaivoronsky'));
+  const initial=new Map([['main.js',main]]);
+  for(const source of initial.values()){
+   for(const [,module] of source.matchAll(/\b(?:from|import)\s*["']\.\/(.+?\.js)\?v=[^"']+["']/g)){
+    if(!initial.has(module))initial.set(module,await readFile('dist/'+module,'utf8'));
+   }
+  }
+  assert.ok([...initial.values()].some(source=>source.includes(`import("./i18n/publicMessages.js?v=${build}")`)));
+  assert.ok([...initial].every(([name,source])=>!name.endsWith('/publicMessages.js')&&!source.includes('Gaivoronsky')));
+  for(const name of initial.keys())assert.ok(sw.includes(`./${name}?v=${build}`));
  }
 });

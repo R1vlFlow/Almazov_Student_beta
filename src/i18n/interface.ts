@@ -54,7 +54,7 @@ export function syncLanguageChoices(){
  document.querySelectorAll<HTMLElement>('[data-language-choice]').forEach(button=>{const active=button.dataset.languageChoice===language();button.setAttribute('aria-checked',String(active));button.classList.toggle('active',active);button.tabIndex=active?0:-1;});
 }
 export function initLanguage(){
- if(installed)return;installed=true;window.almazovTranslate=translateText;syncLanguageChoices();localizeInterface();
+ if(installed)return;installed=true;window.almazovTranslate=translateText;syncLanguageChoices();if(language()==='en')localizeInterface();
  document.addEventListener('keydown',event=>{
   const target=(event.target as Element|null)?.closest<HTMLElement>('[data-language-choice]');if(!target||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
   event.preventDefault();const next=event.key==='Home'?'ru':event.key==='End'?'en':target.dataset.languageChoice==='ru'?'en':'ru';
@@ -68,6 +68,8 @@ export function initLanguage(){
  window.addEventListener('app:language-change',refresh);window.addEventListener('app:public-language-ready',()=>{localizeInterface();if(language()==='en'&&publicEnglishFailed()){const status=document.getElementById('languageStatus');if(status)status.textContent='English titles could not load. Showing Russian originals; try again when online.';}});
  // Only new/changed UI nodes are visited. Existing schedule rows are not rescanned on a timer.
  const observer=new MutationObserver(records=>{
+  // The renderer already writes Russian originals. Switching languages still refreshes the whole interface.
+  if(language()==='ru')return;
   const pending=new Set<Node>();for(const record of records){if(record.type==='childList')for(const node of record.addedNodes)pending.add(node);else pending.add(record.target);}
   for(const node of pending){if(node.isConnected)localizeInterface(node);}
  });
