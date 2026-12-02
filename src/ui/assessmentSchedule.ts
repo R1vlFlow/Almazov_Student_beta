@@ -1,10 +1,12 @@
 import type {UserProfile} from '../core/types.js';
-import {formatDateRu} from '../core/date.js';
+import type {AssessmentKind,CalendarEvent,CalendarAssessment} from '../core/calendar.js';
+import {formatDateRu,longDateRu} from '../core/date.js';
+import {localDateTimeToUtc} from '../core/time.js';
 import {escapeHtml as esc} from './studyPlanner.js';
+import {icon} from './icons.js';
 
-type AssessmentKind='credit'|'graded-credit'|'assessment';
-interface Assessment {
-  date:string;group:string;subject:string;location:string;start:string|null;type:AssessmentKind;page:number;
+interface Assessment extends CalendarAssessment {
+  group:string;subject:string;location:string;page:number;
 }
 interface AssessmentSource {
   program:string|null;course:number|null;title:string;url:string;
@@ -15,11 +17,6 @@ interface AssessmentDocument extends AssessmentSource {
 export interface AssessmentSnapshot {
   schemaVersion:1;academicYear:string;documents:AssessmentDocument[];pending:AssessmentSource[];
 }
-type DatedAssessment=Assessment & {url:string;cached:boolean};
-export interface GroupAssessments {
-  items:DatedAssessment[];pending:AssessmentSource|null;
-}
-
 function officialUrl(value:unknown):value is string {
   if(typeof value!=='string')return false;
   try {
@@ -47,31 +44,64 @@ export function validAssessmentSnapshot(value:unknown):value is AssessmentSnapsh
       typeof row.location==='string'&&(row.start===null||(typeof row.start==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(row.start)))&&
       ['assessment','credit','graded-credit'].includes(String(row.type))&&Number.isInteger(row.page)&&Number(row.page)>0));
 }
-export function groupAssessments(snapshot:AssessmentSnapshot|null,profile:UserProfile):GroupAssessments {
+export function assessmentEvents(snapshot:AssessmentSnapshot|null,profile:UserProfile):CalendarEvent[] {
   const group=profile.group.trim().toUpperCase().replace(/KP$/,'КП').replace(/P$/,'П');
   const documents=(snapshot?.documents??[]).filter(doc=>doc.program===profile.program&&doc.course===profile.course);
-  const items=documents.flatMap(doc=>doc.events.filter(event=>event.group===group)
-    .map(event=>({...event,url:doc.url,cached:doc.cached===true})));
-  items.sort((a,b)=>a.date.localeCompare(b.date)||(a.start??'').localeCompare(b.start??'')||a.subject.localeCompare(b.subject,'ru'));
-  const pending=(snapshot?.pending??[]).find(source=>source.course===profile.course&&
-    (source.program===profile.program||(source.program===null&&profile.program==='31.05.01'&&profile.course>=3)))??null;
-  return {items,pending};
+  return documents.flatMap(doc=>doc.events.filter(event=>event.group===group).map(event=>{
+    const {date,start,type,subject,location}=event;
+    const startAt=localDateTimeToUtc(`${date}T${start??'23:59'}`,'Europe/Moscow');
+    return {
+      id:`assessment:${profile.program}:${group}:${date}:${start??''}:${subject}`,
+      kind:'schedule',title:subject,category:'study',location,type:'assessment',status:'planned',group,
+      startAt,endAt:startAt,timeZone:'Europe/Moscow',readOnly:true,
+      assessment:{date,start,type}
+    };
+  }));
 }
 
 const labels:Record<AssessmentKind,string>={assessment:'Аттестация',credit:'Зачёт','graded-credit':'Зачёт с оценкой'};
-export function assessmentBoardMarkup(group:GroupAssessments,from:string,to:string,today:string):string {
-  const current=group.items.filter(item=>item.date>=from&&item.date<=to);
-  const next=!current.length?group.items.find(item=>item.date>=today):undefined;
-  const visible=next?[next]:current;
-  if(!visible.length&&!group.pending)return '';
-  const pending=group.pending?'<p class="session-source-note">Новый файл найден. Даты из него пока проверяются. <a href="'+esc(group.pending.url)+'" target="_blank" rel="noopener noreferrer">Открыть официальный PDF ↗</a></p>':'';
-  return `<section class="session-board" aria-labelledby="session-board-title"><header><h2 id="session-board-title">Сессия</h2>${next?'<span>Ближайшая аттестация</span>':''}</header>
-    ${visible.length?`<div class="session-grid">${visible.map(item=>`<article class="session-entry">
-      <button type="button" class="session-date" data-session-date="${esc(item.date)}"><time datetime="${esc(item.date)}">${esc(formatDateRu(item.date))}</time></button>
-      <div class="session-details"><span class="session-badge">${labels[item.type]}</span>
-        <h3><span translate="no" data-public-text="catalogue-subject">${esc(item.subject)}</span></h3>
-        <p class="session-meta">${item.start?`<b>${esc(item.start)} · <span>МСК</span></b>`:'<span>Время уточняется</span>'}${item.location?`<span translate="no" data-public-text="address">${esc(item.location)}</span>`:''}</p>
-        <a class="session-source" href="${esc(item.url.split('#')[0]+'#page='+item.page)}" target="_blank" rel="noopener noreferrer">Официальный PDF ↗</a>
-        ${item.cached?'<small class="session-source-note">Последняя проверенная версия</small>':''}
-      </div></article>`).join('')}</div>`:''}${pending}</section>`;
+const subjectMarkup=(event:CalendarEvent)=>`<span translate="no" data-public-text="catalogue-subject">${esc(event.title)}</span>`;
+const locationMarkup=(event:CalendarEvent)=>`<span translate="no" data-public-text="address">${esc(event.location??'')}</span>`;
+const timeMarkup=(item:CalendarAssessment)=>item.start?`<time datetime="${esc(item.start)}">${esc(item.start)}</time> <span>МСК</span>`:'<span>Время уточняется</span>';
+
+export function nextAssessmentMarkup(events:CalendarEvent[],from:string,to:string,today:string):string {
+  if(events.some(e=>e.assessment&&e.assessment.date>=from&&e.assessment.date<=to))return '';
+  const next=events.find(e=>e.assessment&&e.assessment.date>=today);
+  if(!next?.assessment)return '';
+  const {date}=next.assessment;
+  return `<button type="button" class="session-next" data-session-date="${esc(date)}">
+    <span class="session-badge">${icon('calendar')}<span>Ближайшая сессия</span></span>
+    <span class="session-next-name"><time datetime="${esc(date)}">${esc(formatDateRu(date))}</time> · ${subjectMarkup(next)}</span>
+    <span class="session-next-arrow" aria-hidden="true">→</span>
+  </button>`;
+}
+
+export function assessmentCardMarkup(event:CalendarEvent,showDate=false):string {
+  const item=event.assessment;
+  if(!item)return '';
+  return `<button type="button" class="session-card" data-open-event="${esc(event.id)}">
+    <span class="session-card-header"><span class="session-badge">${icon('calendar')}<span>Сессия</span></span>
+      <span class="session-time">${showDate?`<time datetime="${esc(item.date)}">${esc(formatDateRu(item.date))}</time> · `:''}${timeMarkup(item)}</span></span>
+    <strong class="session-title">${subjectMarkup(event)}</strong>
+    <span class="session-kind">${labels[item.type]}</span>
+    ${event.location?`<span class="session-location">${icon('pin')}${locationMarkup(event)}</span>`:''}
+  </button>`;
+}
+
+export function assessmentMonthMarkup(event:CalendarEvent):string {
+  const item=event.assessment;
+  if(!item)return '';
+  return `<em class="month-event month-session-event"><span class="month-session-label">Сессия</span>${item.start?` <time datetime="${esc(item.start)}">${esc(item.start)}</time>`:''}
+    <strong>${subjectMarkup(event)}</strong></em>`;
+}
+
+export function assessmentDetailsMarkup(event:CalendarEvent):string {
+  const item=event.assessment;
+  if(!item)return '';
+  return `<dl class="session-detail">
+    <div><dt>Тип</dt><dd>${labels[item.type]}</dd></div>
+    <div><dt>Дата</dt><dd><time datetime="${esc(item.date)}">${esc(longDateRu(item.date))}</time></dd></div>
+    <div><dt>Начало</dt><dd>${timeMarkup(item)}</dd></div>
+    ${event.location?`<div><dt>Место</dt><dd>${locationMarkup(event)}</dd></div>`:''}
+  </dl>`;
 }

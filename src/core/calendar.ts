@@ -7,7 +7,12 @@ export interface LessonTopicMatch {
   titles:string[];sourceUrl:string;pages:number[];planYear:number;
   planId:string;cohortYear:number;teachingSemester:number;verifiedAt:string;
 }
+export type AssessmentKind='credit'|'graded-credit'|'assessment';
+export interface CalendarAssessment {
+  date:string;start:string|null;type:AssessmentKind;
+}
 export interface CalendarEvent{
+  assessment?:CalendarAssessment;
   topic?:LessonTopicMatch;topicUnavailable?:string;
   lessonNumber?:number;doubleOf?:string;sourceNotice?:string;sourceUrl?:string;
   id:string;kind:CalendarEventKind;title:string;subject?:string;description?:string;category?:string;status?:EventStatus;startAt:string;endAt:string;timeZone:string;allDay?:boolean;location?:string;meetingUrl?:string;attendees?:string[];recurrence?:RecurrenceRule|null;seriesId?:string;readOnly:boolean;privacy?:'public'|'private';

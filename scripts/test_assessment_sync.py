@@ -14,6 +14,7 @@ assert list(discover_document_links(html)) == []
 links = list(discover_document_links(html, assessments=True))
 assert len(links) == 1 and links[0].course == 4 and links[0].program == '31.05.01'
 assert group_column('417, 418, 419, 420, 421, 422, 423', '31.05.01', 4)[-1] == '423'
+assert group_column('507, 508, 509, 510, 511, 512,', '31.05.01', 5) == [str(n) for n in range(507, 513)]
 assert group_column('201 КП, 202КП', '37.05.01', 2) == ['201КП', '202КП']
 footer = 'Начало зачетов, экзаменов в 9:00 (Город), 9:20 (Солнечное) // 13:30'
 parts = list(cell_items('Психология*\nСолнечное, ауд. 3.21\n// Физическая культура и спорт*\nСолнечное, ауд. 25', footer, {'*':'credit'}))
@@ -29,5 +30,5 @@ def missing(_):
     raise OSError('simulated unavailable replacement')
 new = build_snapshot(links, missing, snapshot)
 assert new['pending'] and all(doc['cached'] for doc in new['documents'])
-assert {(doc['url'],doc['sha256']) for doc in snapshot['documents']} == {(doc['url'],doc['sha256']) for doc in new['documents']}
+assert {(doc['url'],doc.get('sha256')) for doc in snapshot['documents']} == {(doc['url'],doc.get('sha256')) for doc in new['documents']}
 print('ASSESSMENTS: PASS — group scope, explicit times, split slots and previous verified snapshot')

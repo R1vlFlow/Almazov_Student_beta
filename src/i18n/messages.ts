@@ -1,11 +1,7 @@
 /** English interface copy. Official documents and personal entries are never translated. */
 export const EN_MESSAGES:Readonly<Record<string,string>> = {
-  "Ближайшая аттестация": "Next assessment",
+  "Ближайшая сессия": "Next assessment",
   "Время уточняется": "Time to be confirmed",
-  "Официальный PDF ↗": "Official PDF ↗",
-  "Новый файл найден. Даты из него пока проверяются.": "A new file is available. Its dates are being verified.",
-  "Открыть официальный PDF ↗": "Open official PDF ↗",
-  "Последняя проверенная версия": "Last verified version",
   "МСК": "MSK",
   "Зачёт с оценкой": "Graded credit",
   "Посмотреть заставку": "Preview splash screen",

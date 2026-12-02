@@ -35,7 +35,7 @@ def clock(match):
 
 def group_column(cell, program, course):
     groups = []
-    for item in text(cell).split(','):
+    for item in text(cell).removesuffix(',').split(','):
         match = GROUP.fullmatch(item.strip())
         if not match or int(match[1][0]) != course:
             raise ValueError(f'Unrecognized group column: {cell!r}')
