@@ -61,6 +61,9 @@ def sniff_format(data: bytes, content_type: str = "", name: str = "") -> str:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 names = set(z.namelist())
+                if {'mimetype', 'content.xml'} <= names and z.getinfo('mimetype').file_size < 128:
+                    if z.read('mimetype').strip() == b'application/vnd.oasis.opendocument.spreadsheet':
+                        return 'ods'
                 if "[Content_Types].xml" in names:
                     if any(n.startswith("xl/") for n in names): return "xlsx"
                     if any(n.startswith("word/") for n in names): return "docx"
@@ -75,7 +78,7 @@ def sniff_format(data: bytes, content_type: str = "", name: str = "") -> str:
         return "xls"
     if b.startswith(b"{\\rtf") or "rtf" in low or name_low.endswith(".rtf"):
         return "rtf"
-    if b.lstrip().startswith(b"<!doctype html") or b.lstrip().startswith(b"<html") or "html" in low:
+    if b.lstrip().lower().startswith((b"<!doctype html", b"<html", b"<table")) or "html" in low:
         return "html"
     if "csv" in low or name_low.endswith(".csv"):
         return "csv"

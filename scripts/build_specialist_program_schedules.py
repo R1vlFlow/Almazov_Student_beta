@@ -13,7 +13,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'scripts'
@@ -21,7 +21,7 @@ sys.path.insert(0, str(SCRIPTS))
 import build_official_schedule as legacy
 from universal_schedule_ingest import parse_source_bytes
 from source_integrity import source_provenance
-from bs4 import BeautifulSoup
+from official_source_discovery import discover_document_links, document_heading, read_document_links, semester_hint
 
 PAGE = legacy.PAGE
 OUT = ROOT / 'data' / 'program-schedules.json'
@@ -91,53 +91,35 @@ def accepted_academic_year_starts(today: dt.date | None = None) -> set[int]:
     return {current_start, current_start + 1}
 
 
-def page_candidates(html: str) -> list[dict]:
-    """Find current schedule links, including links whose label omits the course."""
-    soup = BeautifulSoup(html, 'html.parser')
-    candidates: list[dict] = []
-    seen: set[str] = set()
-    for anchor in soup.find_all('a', href=True):
-        href = canonical_url(urljoin(PAGE, str(anchor['href'])))
-        title = normalize_space(anchor.get_text(' ', strip=True))
-        # Context provides the enclosing course header when the link text is generic.
-        context = title
-        for parent in anchor.parents:
-            if getattr(parent, 'name', None) in {'h1', 'h2', 'h3', 'h4', 'li'}:
-                ptxt = normalize_space(parent.get_text(' ', strip=True))
-                if 0 < len(ptxt) <= 500:
-                    context = f'{ptxt} {context}'
-                if parent.name in {'h1', 'h2', 'h3', 'h4'}:
-                    break
-        low = f'{context} {href}'.casefold()
-        if any(x in low for x in ('куг', 'календарный учебный график', 'график учебных недель', 'индивидуальн', 'зач.кн', 'промежуточная аттестация', 'академический отпуск')):
+def specialist_candidates(links):
+    candidates = []
+    seen = set()
+    for link in links:
+        if link.program not in PROGRAMS or link.kind not in ('lecture', 'practice') or not link.course:
             continue
-        program = detect_program(low)
-        if program not in PROGRAMS:
+        if link.url in seen:
             continue
-        if not any(x in low for x in ('распис', 'лекц', 'семинар', 'практик', 'заняти', 'pediatr', 'педиатр', 'klinich', 'клиническ')):
-            continue
-        course = infer_course(href) or infer_course(context)
-        if course not in (1, 2, 3, 4, 5, 6):
-            continue
-        kind = infer_kind(f'{title} {href}')
-        if not kind:
-            continue
-        # Keep only file/upload URLs. The payload is format-sniffed after fetch.
-        if not (urlsplit(href).path.startswith('/wp-content/uploads/') or re.search(r'\.(?:pdf|xlsx?|ods|csv|html?)(?:$|\?)', href, re.I)):
-            continue
-        if href in seen:
-            continue
-        seen.add(href)
-        candidates.append({'programHint': program, 'courseHint': course, 'kindHint': kind,
-                           'streamHint': infer_stream(f'{context} {href}'), 'url': href,
-                           'title': title or Path(urlsplit(href).path).name, 'context': context})
+        seen.add(link.url)
+        candidates.append({'programHint': link.program, 'courseHint': link.course, 'kindHint': link.kind,
+                           'streamHint': link.stream, 'url': link.url, 'title': link.title,
+                           'context': link.context, 'semester': link.semester})
     return candidates
+
+
+def page_candidates(html: str) -> list[dict]:
+    return specialist_candidates(discover_document_links(html))
+
+
+class DifferentAcademicYear(ValueError):
+    """A valid archive or future source is not a failure of this year's document."""
 
 
 def doc_metadata(candidate: dict, data: bytes, fmt: str) -> dict:
     text = legacy.source_preview_text(data, fmt)
     header = text[:12000]
-    body_program = detect_program(header)
+    identity = document_heading(header)
+    code = re.search(r'\b(31\.05\.01|31\.05\.02|37\.05\.01)\b', identity)
+    body_program = code[1] if code else detect_program(identity)
     program = candidate['programHint']
     metadata_exception = None
     peds2_known_mislabel = (
@@ -155,19 +137,20 @@ def doc_metadata(candidate: dict, data: bytes, fmt: str) -> dict:
                 'evidence':'Exact current official student-hub URL; body contains course 2, Flow A and groups 201П–203П; retained as an explicit warning.'}
         else:
             raise ValueError(f"SOURCE_FACULTY_MISMATCH expected={program} document={body_program} url={candidate['url']}")
-    course = infer_course(header) or candidate['courseHint']
+    course = infer_course(identity) or candidate['courseHint']
     # The document heading wins over a stale filename and over link context.
-    kind = infer_kind(header) or candidate['kindHint']
-    stream = infer_stream(header) or candidate.get('streamHint')
-    year_matches = re.findall(r'(20\d{2})\s*[/\-]\s*(20\d{2})', header)
-    allowed_starts = accepted_academic_year_starts()
-    invalid_years = [f'{start}/{end}' for start, end in year_matches
-                     if int(end) != int(start) + 1 or int(start) not in allowed_starts]
-    if invalid_years:
-        raise ValueError(f"SOURCE_ACADEMIC_YEAR_MISMATCH year={invalid_years[0]} url={candidate['url']}")
+    kind = infer_kind(identity) or candidate['kindHint']
+    stream = infer_stream(identity) or candidate.get('streamHint')
+    provenance = source_provenance(data, text, candidate['url'])
+    year = provenance['academicYearInDocument']
+    if year and year != legacy.SUPPORTED_ACADEMIC_YEAR:
+        raise DifferentAcademicYear(f"SOURCE_ACADEMIC_YEAR_MISMATCH year={year} url={candidate['url']}")
+    if not year:
+        raise ValueError(f"SOURCE_ACADEMIC_YEAR_MISSING url={candidate['url']}")
+    if (semester_hint(identity) or candidate.get('semester')) == 'spring':
+        raise DifferentAcademicYear(f"SPRING_CALENDAR_REQUIRED url={candidate['url']}")
     if course not in (1, 2, 3, 4, 5, 6) or kind not in ('lecture', 'practice'):
         raise ValueError(f"SOURCE_METADATA_INCOMPLETE course={course} kind={kind} url={candidate['url']}")
-    provenance = source_provenance(data, text, candidate['url'])
     return {'program': program, 'course': int(course), 'kind': kind, 'stream': stream,
             'title': candidate['title'], 'url': candidate['url'], 'format': fmt, 'preview': header,
             'metadataException': metadata_exception, **provenance}
@@ -377,15 +360,14 @@ def load_last_good() -> dict | None:
 
 def build_payload(session, previous: dict | None) -> dict:
     try:
-        response = session.get(PAGE, timeout=(15, 45))
-        response.raise_for_status()
+        links = read_document_links(session)
     except Exception as error:
         if previous:
             print(f"SOURCE_PAGE_UNAVAILABLE keep_last_good generatedAt={previous.get('generatedAt')} error={error}", file=sys.stderr)
             return previous
         raise RuntimeError(f"No last-good snapshot and official page is unavailable: {error}")
 
-    candidates = page_candidates(response.text)
+    candidates = specialist_candidates(links)
     if not candidates:
         if previous:
             print(f"SOURCE_DISCOVERY_EMPTY keep_last_good generatedAt={previous.get('generatedAt')}", file=sys.stderr)
@@ -400,6 +382,8 @@ def build_payload(session, previous: dict | None) -> dict:
             record_key = (meta['program'], meta['course'], meta['kind'], meta.get('stream') or '', meta['url'])
             parsed_by_key[record_key] = {'meta': meta, 'events': events}
             print(f"SPECIALIST_SOURCE_OK program={meta['program']} course={meta['course']} kind={meta['kind']} stream={meta.get('stream') or '-'} events={len(events)} url={meta['url']}")
+        except DifferentAcademicYear as error:
+            print(f'SPECIALIST_OTHER_YEAR_SKIPPED {error}', file=sys.stderr)
         except Exception as error:
             fail = {**candidate, 'error': f'{type(error).__name__}: {error}'}
             failures.append(fail)
