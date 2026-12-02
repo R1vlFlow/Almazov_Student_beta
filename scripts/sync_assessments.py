@@ -12,7 +12,7 @@ import re
 import fitz
 from build_official_schedule import DAY_ALIASES, SUPPORTED_ACADEMIC_YEAR, fetch_pdf, session
 from official_source_discovery import course_hint, document_heading, read_document_links
-from schedule_publication_guard import load_reviews, publication_rosters, review_result, semantic_rows, TEXT_NOISE
+from schedule_publication_guard import load_reviews, normalized, publication_rosters, review_result, semantic_rows, TEXT_NOISE
 from source_integrity import academic_year_from_text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +26,7 @@ PLACE = re.compile(r'^(?:Солнечное|КПК|ГКК|ЦДТИ|ДЛРК|Ба
 INLINE_PLACE = re.compile(r'\s+(?=(?:Солнечное|КПК|ГКК|ЦДТИ|ДЛРК|Башня|Школа|ИМО|ЛРК|АСЦ|РНХИ)\s*,)', re.I)
 PROGRAM_SUFFIX = {'31.05.01': '', '31.05.02': 'П', '37.05.01': 'КП'}
 REQUEST_TIMEOUT = (8, 15)
+QUOTE_STYLE = str.maketrans({'«': '"', '»': '"', '“': '"', '”': '"'})
 
 
 def text(value):
@@ -170,8 +171,10 @@ def parse_pdf(data, link):
 
 
 def assessment_rows(doc):
-    return semantic_rows({field: row[field] for field in ('group', 'date', 'start', 'subject', 'location', 'type')}
-                         for row in doc.get('events', []))
+    return semantic_rows({
+        **{field: row[field] for field in ('group', 'date', 'start', 'type')},
+        **{field: normalized(row[field]).translate(QUOTE_STYLE) for field in ('subject', 'location')},
+    } for row in doc.get('events', []))
 
 
 def build_snapshot(links, fetch, previous=None, *, rosters=None, reviews=None, audit=None):
@@ -225,23 +228,35 @@ def build_snapshot(links, fetch, previous=None, *, rosters=None, reviews=None, a
             'documents': sorted(old.values(), key=identity), 'pending': pending}
 
 
+def write_snapshot(payload):
+    tmp = OUT.with_suffix('.json.tmp')
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+    tmp.replace(OUT)
+
+
 def main():
     audit = []
+    previous = None
     try:
+        previous = json.loads(OUT.read_text(encoding='utf-8')) if OUT.exists() else None
         with session(retries=0) as sess:
             links = read_document_links(sess, assessments=True, timeout=REQUEST_TIMEOUT)
-            previous = json.loads(OUT.read_text(encoding='utf-8')) if OUT.exists() else None
             payload = build_snapshot(links, lambda url: fetch_pdf(sess, url, timeout=REQUEST_TIMEOUT), previous,
                                      rosters=publication_rosters(ROOT), reviews=load_reviews(ROOT), audit=audit)
-        tmp = OUT.with_suffix('.json.tmp')
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
-        tmp.replace(OUT)
+        write_snapshot(payload)
         retained = sum(doc.get('cached', False) for doc in payload['documents'])
         print(f'ASSESSMENTS: {len(payload["documents"])-retained} refreshed, {retained} retained, {len(payload["pending"])} pending')
     except Exception as error:
         # Optional data. A missing attestation source cannot replace lecture or practice data.
         print(f'ASSESSMENTS_REFRESH_FAILED: kept previous snapshot: {error}')
         audit.append({'decision': 'refresh-failed', 'reason': str(error)})
+        if isinstance(previous, dict) and previous.get('academicYear') == SUPPORTED_ACADEMIC_YEAR:
+            retained = {**previous, 'documents': [{**doc, 'cached': True} for doc in previous.get('documents', [])]}
+            if retained != previous:
+                try:
+                    write_snapshot(retained)
+                except OSError as write_error:
+                    audit.append({'decision': 'retain-marker-failed', 'reason': str(write_error)})
     AUDIT.parent.mkdir(exist_ok=True)
     AUDIT.write_text(json.dumps(audit, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 

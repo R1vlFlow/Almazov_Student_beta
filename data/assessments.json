@@ -272,7 +272,7 @@
       "season": "winter",
       "title": "ПА 5 курс — Лечебное дело",
       "url": "https://education.almazovcentre.ru/wp-content/uploads/2026/11/raspisanie_pa_osen_5_k.pdf",
-      "provenance": "reviewed-official-screenshot",
+      "sha256": "ce1f4d300c9ae9c54b238fd6a2f0db4182911ec73456b75f49c5c3683b9e8f8d",
       "events": [
         {"subject": "Педиатрия", "location": "ДЛРК, ауд. 1007", "type": "assessment", "start": "09:00", "date": "2026-12-14", "group": "501", "page": 1},
         {"subject": "Педиатрия", "location": "ДЛРК, ауд. 1007", "type": "assessment", "start": "09:00", "date": "2026-12-14", "group": "502", "page": 1},

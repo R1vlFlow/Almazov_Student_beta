@@ -3,9 +3,11 @@
 from pathlib import Path
 import json
 from dataclasses import replace
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import fitz
+import sync_assessments
 from build_official_schedule import build_assessment_index
 from official_source_discovery import discover_document_links
 from sync_assessments import assessment_rows, build_snapshot, cell_items, group_column, parse_pdf
@@ -93,6 +95,11 @@ assert first['documents'] == [] and first_audit[0]['decision'] == 'held'
 replaced_url = replace(source, url='https://education.almazovcentre.ru/renamed.pdf')
 same_rows = build_snapshot([replaced_url], lambda _: original_pdf, published, rosters=groups)
 assert same_rows['documents'][0]['url'] == replaced_url.url and not same_rows['pending']
+quoted = parse_pdf(exam_pdf(room='"2154"'), source)
+quoted['events'][1]['location'] = 'КПК, ауд. «2154»'
+same_room = build_snapshot([source], lambda _: exam_pdf(room='"2154"'), {**published, 'documents': [quoted]},
+                           rosters=groups)
+assert not same_room['pending'] and not same_room['documents'][0].get('cached')
 
 for bad_pdf in (exam_pdf(weekday='Вт'), exam_pdf(day='15.06.2027',weekday='Вт'),
                 exam_pdf(last_group='501'), exam_pdf(last_group='503'), exam_pdf(empty=True)):
@@ -115,4 +122,16 @@ assert blocked['pending'] and blocked['documents'][0]['cached']
 conflict = build_snapshot([source, replaced_url], lambda url: replacement if url == source.url else original_pdf,
                           published, rosters=groups)
 assert len(conflict['pending']) == 2 and conflict['documents'][0]['cached']
+
+with TemporaryDirectory(prefix='assessment-refresh-test-') as directory:
+    path = Path(directory) / 'assessments.json'
+    path.write_text(json.dumps(published,ensure_ascii=False), encoding='utf-8')
+    log = Path(directory) / 'audit.json'
+    with patch.object(sync_assessments, 'OUT', path), patch.object(sync_assessments, 'AUDIT', log), \
+         patch.object(sync_assessments, 'read_document_links', side_effect=OSError('student hub timed out')):
+        sync_assessments.main()
+    retained = json.loads(path.read_text(encoding='utf-8'))
+    assert retained['checkedAt'] == published['checkedAt']
+    assert retained['documents'][0]['cached'] and assessment_rows(retained['documents'][0]) == assessment_rows(verified_doc)
+    assert json.loads(log.read_text(encoding='utf-8'))[0]['decision'] == 'refresh-failed'
 print('ASSESSMENTS: PASS — group scope, explicit times, split slots and previous verified snapshot')
