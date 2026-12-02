@@ -603,8 +603,10 @@ function openTask(subjectPrefill='',duePrefill='',task?:HomeworkTask){
 }
 function openTaskFromEvent(id:string){const clicked=state.events.find(e=>e.id===id)||getPreparedEvents(state.homePersonal).find(e=>e.id===id);if(!clicked||clicked.kind!=='schedule')return;const subject=eventSubject(clicked),now=Date.now(),threshold=Math.max(now,Date.parse(clicked.startAt)+1000);const next=getPreparedEvents().filter(e=>e.kind==='schedule'&&subjectColorKey(eventSubject(e))===subjectColorKey(subject)&&!(clicked.doubleOf&&e.doubleOf===clicked.doubleOf)&&Date.parse(e.startAt)>=threshold).sort((a,b)=>a.startAt.localeCompare(b.startAt))[0];openTask(subject,next?localDateTimeInput(next.startAt,state.timezone):'');}
 function fileAsDataUrl(file:File):Promise<string>{return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Не удалось прочитать файл.'));reader.onload=()=>typeof reader.result==='string'?resolve(reader.result):reject(new Error('Неверный формат файла.'));reader.readAsDataURL(file);});}
+let practicePreviewRequest=0;
 function openPracticeImporter(){
  if(!canImportPracticeSchedule()){toast('Для 1–3 курсов ПЗ загружаются из официального расписания. Импорт доступен с 4 курса.','error');return;}
+ practicePreviewRequest++;
  state.practiceImportDraft=[];
  const input=$('practiceImportFile') as HTMLInputElement;input.value='';
  state.practiceImportGroup=state.profile.group;
@@ -619,6 +621,7 @@ function openPracticeImporter(){
  if(!state.practiceImportGroup)$('practiceImportNotice').textContent='Укажите группу ниже, затем выберите файл.';
 }
 async function previewPracticeImport(file?:File){
+ const request=++practicePreviewRequest;
  state.practiceImportDraft=[];const save=document.querySelector<HTMLButtonElement>('[data-action="save-practice-import"]');if(save)save.disabled=true;
  if(!file){$('practiceImportFileName').textContent='Файл не выбран.';$('practiceImportPreview').textContent='Импортируйте файл, чтобы проверить найденные занятия перед сохранением.';return;}
  $('practiceImportFileName').textContent=`Выбран файл: ${file.name}`;$('practiceImportNotice').textContent='';
@@ -626,25 +629,36 @@ async function previewPracticeImport(file?:File){
   state.practiceImportGroup=($('practiceImportGroup') as HTMLInputElement).value.trim();
   if(!state.practiceImportGroup)throw new Error('Укажите группу, для которой загружаете ПЗ.');
   const target={...state.profile,group:state.practiceImportGroup};
-  const rows=await parsePracticeScheduleFile(file,target);state.practiceImportDraft=rows;
+  const rows=await parsePracticeScheduleFile(file,target);
+  if(request!==practicePreviewRequest)return;
+  state.practiceImportDraft=rows;
   if(!rows.length)throw new Error('Для указанной группы не нашёл занятий. Проверьте курс, группу и таблицу в файле.');
   const sample=rows.slice(0,8).map(row=>`<li><b>${esc(longDateRu(row.date))} · ${esc(row.start)}–${esc(row.end)}</b><span><span translate="no" data-public-text="subject">${esc(row.subject)}</span>${row.location?` · <span translate="no" data-public-text="address">${esc(row.location)}</span>`:''}</span></li>`).join('');
   $('practiceImportPreview').innerHTML=`<b>Найдено занятий: ${rows.length}</b><ol>${sample}</ol>${rows.length>8?`<small>Показаны первые 8 из ${rows.length}.</small>`:''}`;
   if(save)save.disabled=false;
- }catch(error){state.practiceImportDraft=[];$('practiceImportPreview').textContent='Не удалось подготовить импорт.';$('practiceImportNotice').textContent=error instanceof Error?error.message:'Неизвестная ошибка файла.';}
+ }catch(error){if(request!==practicePreviewRequest)return;state.practiceImportDraft=[];$('practiceImportPreview').textContent='Не удалось подготовить импорт.';$('practiceImportNotice').textContent=error instanceof Error?error.message:'Неизвестная ошибка файла.';}
 }
 async function commitPracticeImport(){
- if(!state.practiceImportDraft.length){$('practiceImportNotice').textContent='Сначала выберите файл и проверьте занятия.';return;}
+ const save=document.querySelector<HTMLButtonElement>('[data-action="save-practice-import"]');
+ if(save?.disabled)return;
+ const draft=state.practiceImportDraft, first=draft[0];
+ if(!first){$('practiceImportNotice').textContent='Сначала выберите файл и проверьте занятия.';return;}
+ const request=practicePreviewRequest;
  const replace=($('practiceImportReplace') as HTMLInputElement).checked;
+ if(save)save.disabled=true;
  try{
   const group=($('practiceImportGroup') as HTMLInputElement).value.trim();
-  const existing=await countImportedPractices(state.profile.program,state.profile.course,group);
+  if(first.program!==state.profile.program||first.course!==state.profile.course||group!==state.practiceImportGroup)return;
+  const existing=replace?await countImportedPractices(first.program,first.course,group):0;
+  if(request!==practicePreviewRequest||!$('practiceImportModal').classList.contains('open'))return;
   if(replace&&existing&&!confirm(translateText(`Заменить ${existing} ранее импортированных занятий ПЗ только для группы ${group}? Имя, заметки и материалы останутся без изменений.`)))return;
-  const result=await saveImportedPractices(state.practiceImportDraft,replace);
+  const result=await saveImportedPractices(draft,replace);
+  if(request!==practicePreviewRequest)return;
   if(state.profile.group!==group){state.profile={...state.profile,group};localStorage.setItem('almazov.profile',JSON.stringify(state.profile));setAcademicProfile(state.profile);}
   state.practiceImportDraft=[];closeModal('practiceImportModal');await reloadEvents();await refreshHomePersonal();render();
   toast(`${replace?'ПЗ заменены':'Импорт добавлен'} · новых занятий: ${result.added}`);
- }catch(error){$('practiceImportNotice').textContent=error instanceof Error?error.message:'Не удалось сохранить практические занятия.';}
+ }catch(error){if(request===practicePreviewRequest)$('practiceImportNotice').textContent=error instanceof Error?error.message:'Не удалось сохранить практические занятия.';}
+ finally{if(save&&request===practicePreviewRequest)save.disabled=!state.practiceImportDraft.length;}
 }
 async function saveTask(){
  const button=document.querySelector<HTMLButtonElement>('[data-action="save-task"]');if(button?.disabled)return;

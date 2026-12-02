@@ -7,7 +7,7 @@ import requests
 from bs4 import BeautifulSoup
 import fitz
 import pdfplumber
-from universal_schedule_ingest import sniff_format, decode_rows, parse_source_bytes
+from universal_schedule_ingest import sniff_format, decode_rows, parse_source_bytes, parse_week_spec
 from source_integrity import source_provenance
 from cycle_dates import describe_week_cells, cell_week_span, resolve_cycle_dates
 
@@ -270,11 +270,7 @@ def event_sort_key(event):
         str(event.get('subject') or ''),
     )
 def parse_weeks(spec):
-    nums=[]
-    for a,b in re.findall(r'(\d+)\s*[-–—]\s*(\d+)',spec): nums.extend(range(int(a),int(b)+1))
-    rest=re.sub(r'\d+\s*[-–—]\s*\d+','',spec)
-    nums.extend(int(x) for x in re.findall(r'\d{1,2}',rest))
-    return sorted(set(n for n in nums if 1<=n<=52))
+    return parse_week_spec(spec)
 def week_start(n): return (SEMESTER_START+datetime.timedelta(days=7*(int(n)-1))).isoformat()
 def week_number_for_date(d): return ((d-SEMESTER_START).days//7)+1 if d>=SEMESTER_START else 1
 def parse_date_hint(s):
