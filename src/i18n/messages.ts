@@ -1,5 +1,11 @@
 /** English interface copy. Official documents and personal entries are never translated. */
 export const EN_MESSAGES:Readonly<Record<string,string>> = {
+  "Вид и фильтры расписания": "Schedule view and filters",
+  "Фильтры включены": "Filters active",
+  "Расписание на сайте ИМО ↗": "Schedule on the institute website ↗",
+  "Сверено с ИМО": "Verified against the institute’s schedule",
+  "Первое занятие": "First class",
+  "Занятия показаны по Москве. Выбранный пояс применяется к личным событиям и срокам.": "Classes use Moscow time. The selected time zone applies to personal events and deadlines.",
   "Ближайшая сессия": "Next assessment",
   "Время уточняется": "Time to be confirmed",
   "Последняя проверенная версия": "Last verified version",

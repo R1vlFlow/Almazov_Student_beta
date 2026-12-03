@@ -61,7 +61,8 @@ test('retained assessment shows its last verified status without asking students
   const rendered=assessmentCardMarkup(entry)+assessmentDetailsMarkup(entry);
   assert.match(rendered,/Последняя проверенная версия/);
   assert.doesNotMatch(rendered,/href=|\.pdf/i);
-  assert.doesNotMatch(assessmentCardMarkup(assessmentEvents(snapshot,ld(5,'507'))[0]),/Последняя проверенная версия/);
+  previous.documents.find(doc=>doc.program==='31.05.01'&&doc.course===5).cached=false;
+  assert.doesNotMatch(assessmentCardMarkup(assessmentEvents(previous,ld(5,'507'))[0]),/Последняя проверенная версия/);
 });
 
 test('client rejects wrong-course, wrong-specialty and duplicate session rows',()=>{

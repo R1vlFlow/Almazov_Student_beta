@@ -1,5 +1,4 @@
-import type {CalendarEvent} from '../core/calendar.js';
-import {localDate,localTime} from '../core/time.js';
+import {calendarEventDate,calendarEventTime,calendarEventZone,type CalendarEvent} from '../core/calendar.js';
 import {longDateRu} from '../core/date.js';
 import {escapeHtml as esc} from './studyPlanner.js';
 import {icon} from './icons.js';
@@ -15,10 +14,11 @@ export function topicDetailMarkup(event:CalendarEvent):string {
 }
 interface DetailContext {timeZone:string;mapHtml:string;updatesHtml:string;errorDraft:string;}
 export function lessonDetailMarkup(event:CalendarEvent,context:DetailContext):string {
- const {timeZone,mapHtml,updatesHtml,errorDraft}=context;
+ const {mapHtml,updatesHtml,errorDraft}=context;
+ const timeZone=calendarEventZone(event,context.timeZone);
  const type=event.type==='practice'&&event.lessonNumber?`Практика №${event.lessonNumber}`:lessonKind(event);
  const status=({planned:'Запланировано',confirmed:'Подтверждено',in_progress:'Сейчас идёт',completed:'Завершено',cancelled:'Отменено'} as Record<string,string>)[event.status||'planned'];
- const date=longDateRu(localDate(event.startAt,timeZone)),time=event.allDay?'Весь день':`${localTime(event.startAt,timeZone)}–${localTime(event.endAt,timeZone)}`;
+ const date=longDateRu(calendarEventDate(event,timeZone)),time=event.allDay?'Весь день':`${calendarEventTime(event,timeZone)}–${calendarEventTime(event,timeZone,'end')}`;
  return `<div class="lesson-summary-row"><span class="lesson-type-chip">${icon(event.type==='lecture'?'books':'medicine')}${esc(type)}</span>${event.doublePart?`<span class="lesson-part-chip">${event.doublePart}-я часть сдвоенного занятия</span>`:''}<span class="lesson-status-chip status-${esc(event.status||'planned')}">${esc(status)}</span></div><section class="lesson-time-card"><div class="lesson-time-main">${icon('clock')}<strong>${esc(time)}</strong></div><p>${esc(date)}</p><small>${esc(timeZone==='Europe/Moscow'?'Московское время':timeZone)}</small></section>${updatesHtml}<section class="lesson-place-card"><span class="detail-section-icon">${icon('pin')}</span><div><span class="lesson-field-label">Место проведения</span><h3><span translate="${(event.location)?'no':'yes'}" data-public-text="${event.kind==='schedule'||!event.location?'address':'false'}" data-private-text="${event.kind==='personal'&&!!event.location}">${esc(event.location||'Место пока не указано')}</span></h3>${mapHtml}</div></section>${event.teacher?`<div class="lesson-teacher-line">${icon('profile')}<div><span class="lesson-field-label">Преподаватель</span><b><span translate="no" data-private-text="true">${esc(event.teacher)}</span></b></div></div>`:''}${topicDetailMarkup(event)}${event.sourceNotice?`<aside class="lesson-source-notice"><b>Уточнение к расписанию</b><p data-public-text="text">${esc(event.sourceNotice)}</p></aside>`:''}${event.description&&event.description!==event.sourceNotice?`<section class="lesson-description"><h3>О занятии</h3><p><span translate="no" data-public-text="${event.kind==='schedule'?'text':'false'}" data-private-text="${event.kind==='personal'}">${esc(event.description)}</span></p></section>`:''}${event.kind==='schedule'?`<details class="lesson-disclosure lesson-error-report"><summary>${icon('flag')}Сообщить об ошибке</summary><p>Скопируйте сведения, добавьте описание и отправьте в поддержку.</p><textarea id="scheduleErrorDraft" readonly aria-label="Сведения об ошибке расписания">${esc(errorDraft)}</textarea><button class="btn small" data-copy-schedule-error>Скопировать сведения</button></details>`:''}`;
 }
 export function lessonDetailActions(event:CalendarEvent):string {

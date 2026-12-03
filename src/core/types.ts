@@ -122,6 +122,14 @@ export interface CourseAvailability {
   message: string;
 }
 
+export interface ScheduleDocument {
+  url: string;
+  title: string;
+  sha256: string;
+  checkedAt: string;
+  stream?: string;
+}
+
 export interface ScheduleLoadResult {
   status: LoadStatus;
   events: ScheduleEvent[];
@@ -129,6 +137,7 @@ export interface ScheduleLoadResult {
   generatedAt?: string;
   sourceUrl?: string;
   sourceName?: string;
+  sourceDocuments?: ScheduleDocument[];
   issues: string[];
   message: string;
   coverage?: { status?: 'full'|'partial'|'unpublished'|'missing'; expectedGroups?: number; coveredGroups?: number; missingGroups?: Array<string|{stream?:string;group?:string;missingKinds?:string[]}>; streams?: Record<string,{status?:string;groups?:Record<string,{status?:string;missingKinds?:string[]}>}>; groups?: Record<string,{status?:string;missingKinds?:string[]}> };

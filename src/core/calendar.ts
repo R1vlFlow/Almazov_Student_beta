@@ -2,6 +2,7 @@ import type {LessonType,ScheduleEvent,EventStatus} from './types.js';
 import {localDate,localTime,localDateTimeInput,localDateTimeToUtc} from './time.js';
 
 export type CalendarEventKind='schedule'|'personal';
+export const STUDY_TIME_ZONE='Europe/Moscow';
 export type {EventStatus};
 export interface LessonTopicMatch {
   titles:string[];sourceUrl:string;pages:number[];planYear:number;
@@ -19,6 +20,15 @@ export interface CalendarEvent{
   program?:ScheduleEvent['program'];course?:ScheduleEvent['course'];group?:string;stream?:ScheduleEvent['stream'];type?:LessonType;teacher?:string;half?:ScheduleEvent['half'];doublePart?:ScheduleEvent['doublePart'];weeks?:string;
 }
 export interface RecurrenceRule{frequency:'daily'|'weekly'|'monthly'|'yearly';interval:number;weekdays?:number[];until?:string|null;}
+export function calendarEventZone(event:CalendarEvent,personalZone:string):string{
+  return event.kind==='schedule'?STUDY_TIME_ZONE:personalZone;
+}
+export function calendarEventDate(event:CalendarEvent,personalZone:string,edge:'start'|'end'='start'):string{
+  return event.assessment?.date??localDate(edge==='start'?event.startAt:event.endAt,calendarEventZone(event,personalZone));
+}
+export function calendarEventTime(event:CalendarEvent,personalZone:string,edge:'start'|'end'='start'):string{
+  return localTime(edge==='start'?event.startAt:event.endAt,calendarEventZone(event,personalZone));
+}
 /** Assign already ordered events to visible days, preserving multi-day segments and Moscow session dates. */
 export function indexCalendarPeriod(events:CalendarEvent[],dates:string[],timeZone:string){
   const visible:CalendarEvent[]=[];
@@ -27,8 +37,8 @@ export function indexCalendarPeriod(events:CalendarEvent[],dates:string[],timeZo
   if(!dates.length)return {visible,byDay,starts};
   for(const event of events){
     try{
-      const first=event.assessment?.date??localDate(event.startAt,timeZone);
-      const last=event.assessment?.date??localDate(event.endAt,timeZone);
+      const first=calendarEventDate(event,timeZone);
+      const last=calendarEventDate(event,timeZone,'end');
       if(first>dates[dates.length-1]!||last<dates[0]!)continue;
       visible.push(event);
       if(byDay.has(first))starts.set(first,(starts.get(first)??0)+1);
@@ -59,6 +69,6 @@ export function displayScheduleParts(e:ScheduleEvent):ScheduleEvent[]{
     {...e,doubleOf:e.doubleOf||e.id,id:`${e.id}-2`,start:format(secondStart),double:true,doublePart:2,mergedConsecutive:undefined,durationMinutes:partMinutes}
   ];
 }
-export function scheduleToCalendarEvent(e:ScheduleEvent,_displayTimeZone:string):CalendarEvent{const startAt=localDateTimeToUtc(`${e.date}T${e.start}`,'Europe/Moscow');const endAt=localDateTimeToUtc(`${e.date}T${e.end}`,'Europe/Moscow');return{id:e.id,kind:'schedule',title:e.subject,sourceNotice:e.sourceNotice,sourceUrl:e.sourceUrl,description:e.sourceNotice??e.description??'',category:e.type,status:'planned',startAt,endAt,timeZone:'Europe/Moscow',allDay:false,location:e.location,program:e.program,course:e.course,group:e.group,stream:e.stream,type:e.type,teacher:e.teacher,half:e.half,doublePart:e.doublePart,doubleOf:e.doubleOf,weeks:e.weeks,readOnly:true};}
-export function decorateEvent(e:CalendarEvent,timeZone:string){return{event:e,date:localDate(e.startAt,timeZone),start:localTime(e.startAt,timeZone),end:localTime(e.endAt,timeZone),startInput:localDateTimeInput(e.startAt,timeZone),endInput:localDateTimeInput(e.endAt,timeZone)};}
-export function eventDates(e:CalendarEvent,timeZone:string):string[]{const first=localDate(e.startAt,timeZone),last=localDate(e.endAt,timeZone),out:string[]=[];let cursor=first;while(cursor<=last&&out.length<370){out.push(cursor);const d=new Date(`${cursor}T00:00:00Z`);d.setUTCDate(d.getUTCDate()+1);cursor=d.toISOString().slice(0,10);}return out;}
+export function scheduleToCalendarEvent(e:ScheduleEvent,_displayTimeZone:string):CalendarEvent{const startAt=localDateTimeToUtc(`${e.date}T${e.start}`,STUDY_TIME_ZONE);const endAt=localDateTimeToUtc(`${e.date}T${e.end}`,STUDY_TIME_ZONE);return{id:e.id,kind:'schedule',title:e.subject,sourceNotice:e.sourceNotice,sourceUrl:e.sourceUrl,description:e.sourceNotice??e.description??'',category:e.type,status:'planned',startAt,endAt,timeZone:STUDY_TIME_ZONE,allDay:false,location:e.location,program:e.program,course:e.course,group:e.group,stream:e.stream,type:e.type,teacher:e.teacher,half:e.half,doublePart:e.doublePart,doubleOf:e.doubleOf,weeks:e.weeks,readOnly:true};}
+export function decorateEvent(e:CalendarEvent,timeZone:string){return{event:e,date:calendarEventDate(e,timeZone),start:calendarEventTime(e,timeZone),end:calendarEventTime(e,timeZone,'end'),startInput:localDateTimeInput(e.startAt,calendarEventZone(e,timeZone)),endInput:localDateTimeInput(e.endAt,calendarEventZone(e,timeZone))};}
+export function eventDates(e:CalendarEvent,timeZone:string):string[]{const first=calendarEventDate(e,timeZone),last=calendarEventDate(e,timeZone,'end'),out:string[]=[];let cursor=first;while(cursor<=last&&out.length<370){out.push(cursor);const d=new Date(`${cursor}T00:00:00Z`);d.setUTCDate(d.getUTCDate()+1);cursor=d.toISOString().slice(0,10);}return out;}

@@ -43,4 +43,4 @@ export const SOURCES:SourceDescriptor[]=[
 for(const program of PROGRAMS){for(let c=1;c<=6;c++){if(program.code!=='31.05.01'&&c>2)SOURCES.push({id:`${program.code}-c${c}-unpublished`,program:program.code,course:c as Course,kind:'unpublished',title:`${program.title} · ${c} курс · расписание`,url:STUDENT_PAGE,status:'unpublished',notes:'Официальная страница на текущую дату не публикует расписание этого курса.'});}}
 export function programByCode(code:ProgramCode):Program{return PROGRAMS.find(p=>p.code===code)!;}
 export function sourcesFor(program:ProgramCode,course:Course):SourceDescriptor[]{return SOURCES.filter(s=>s.program===program&&s.course===course);}
-export function sourceFor(program:ProgramCode,course:Course):string{return sourcesFor(program,course).find(s=>s.status==='published'||s.status==='verified')?.url??STUDENT_PAGE;}
+export function sourceFor(program:ProgramCode,course:Course):string{return sourcesFor(program,course).find(s=>s.kind!=='live-json'&&(s.status==='published'||s.status==='verified'))?.url??STUDENT_PAGE;}

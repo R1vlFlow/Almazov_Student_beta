@@ -2,7 +2,7 @@ import {locale} from '../i18n/language.js';
 import {recordScheduleCheck} from './scheduleHistory.js';
 import { LIVE_LD_JSON, PROGRAMS, sourceFor, sourcesFor } from '../data/catalog.js';
 import type { Course, ProgramCode, ScheduleEvent, ScheduleIndex, ScheduleLoadResult, ScheduleWeeklyBlock } from '../core/types.js';
-import { validateScheduleIndex, normalizeLiveEvents, normalizeWeeklyBlocks } from '../core/validate.js';
+import { validateScheduleIndex, normalizeLiveEvents, normalizeWeeklyBlocks, scheduleDocuments } from '../core/validate.js';
 import { saveCache, readCache } from './cache.js';
 import {fetchPublishedData} from './publishedData.js';
 
@@ -84,7 +84,7 @@ async function loadStaticSnapshot(program:ProgramCode,course:Course):Promise<Sch
     const url=new URL(`./data/schedules/${encodeURIComponent(program)}/${course}.json`,baseUrl);
     const buildId=typeof document!=='undefined'?document.documentElement.dataset.buildId:undefined;
     if(buildId)url.searchParams.set('v',buildId);
-    type Snapshot={events:ScheduleEvent[];weeklyBlocks?:ScheduleWeeklyBlock[];generatedAt?:string;sourceUrl?:string;sourceName?:string;status?:string;issues?:string[];message?:string;coverage?:ScheduleLoadResult['coverage']};
+    type Snapshot={events:ScheduleEvent[];weeklyBlocks?:ScheduleWeeklyBlock[];generatedAt?:string;sourceUrl?:string;sourceName?:string;status?:string;issues?:string[];message?:string;coverage?:ScheduleLoadResult['coverage'];sourceDocuments?:unknown};
     const {payload,offline}=await fetchPublishedData(url.toString(),(value):value is Snapshot=>Boolean(value&&typeof value==='object'&&Array.isArray((value as Snapshot).events)),20000);
     const weeklyBlocks=Array.isArray(payload.weeklyBlocks)?payload.weeklyBlocks:[];
     if(payload.events.length===0&&weeklyBlocks.length===0){
@@ -98,7 +98,7 @@ async function loadStaticSnapshot(program:ProgramCode,course:Course):Promise<Sch
     const issues=Array.isArray(payload.issues)?[...payload.issues]:[];
     if(stale)issues.push('SCHEDULE_SNAPSHOT_STALE');
     if(offline)issues.push('SCHEDULE_OFFLINE_CACHE');
-    return {status:finalStatus,events:payload.events,weeklyBlocks,generatedAt:payload.generatedAt,sourceUrl:payload.sourceUrl,sourceName:payload.sourceName,issues,coverage:payload.coverage,message:offline?'Нет соединения: показано сохранённое расписание. Изменения источника пока не проверены.':payload.message??`${stale?'Последний сохранённый snapshot':'Static snapshot'} · ${payload.events.length} событий, ${weeklyBlocks.length} назначений по неделям`};
+    return {status:finalStatus,events:payload.events,weeklyBlocks,generatedAt:payload.generatedAt,sourceUrl:payload.sourceUrl,sourceName:payload.sourceName,sourceDocuments:scheduleDocuments(payload.sourceDocuments),issues,coverage:payload.coverage,message:offline?'Нет соединения: показано сохранённое расписание. Изменения источника пока не проверены.':payload.message??`${stale?'Последний сохранённый snapshot':'Static snapshot'} · ${payload.events.length} событий, ${weeklyBlocks.length} назначений по неделям`};
   }catch{return null;}
 }
 

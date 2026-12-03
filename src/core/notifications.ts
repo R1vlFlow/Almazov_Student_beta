@@ -1,4 +1,4 @@
-import type {CalendarEvent} from './calendar.js';
+import {calendarEventDate,type CalendarEvent} from './calendar.js';
 import type {Task,UserProfile} from './types.js';
 import {addDays} from './date.js';
 import {localDate,localTime,localDateTimeToUtc} from './time.js';
@@ -43,7 +43,7 @@ export function buildReminderPlan(context:ReminderContext,settings:NotificationS
  const result:Reminder[]=[],scope=notificationScope(context.profile),end=now+REMINDER_HORIZON_DAYS*86400000;
  const add=(item:Reminder)=>{if(Number.isFinite(item.at)&&item.at>=now-120000&&item.at<=end&&item.targetAt>now&&(item.kind==='change'||item.at<item.targetAt))result.push(item);};
  if(settings.lessons){
-  const days=new Set(context.events.filter(e=>e.kind==='schedule'&&e.status!=='cancelled'&&Date.parse(e.startAt)>now&&Date.parse(e.startAt)<=end+3600000).map(e=>localDate(e.startAt,context.timeZone)));
+  const days=new Set(context.events.filter(e=>e.kind==='schedule'&&e.status!=='cancelled'&&Date.parse(e.startAt)>now&&Date.parse(e.startAt)<=end+3600000).map(e=>calendarEventDate(e,context.timeZone)));
   for(const day of days)for(const event of preparationLessons(context.events,day,context.timeZone).filter(e=>e.kind==='schedule')){
    const targetAt=Date.parse(event.startAt);if(targetAt<=now)continue;
    const at=quietAdjusted(Math.max(targetAt-settings.lessonMinutes*60000,settings.enabledAt+5000),settings,context.timeZone);

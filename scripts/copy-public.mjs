@@ -15,7 +15,7 @@ await mkdir(join(dist,'data'),{recursive:true});
 await cp(join(root,'public','data'),join(dist,'data'),{recursive:true});
 
 try{
-  const {normalizeLiveEvents,normalizeWeeklyBlocks}=await import(pathToFileURL(join(dist,'core','validate.js')).href);
+  const {normalizeLiveEvents,normalizeWeeklyBlocks,scheduleDocuments}=await import(pathToFileURL(join(dist,'core','validate.js')).href);
   const payload=JSON.parse(await readFile(join(root,'data','official-schedules.json'),'utf8'));
   const curatedKug=JSON.parse(await readFile(join(root,'data','kug.json'),'utf8'));
   const kugManifest=JSON.parse(await readFile(join(root,'data','kug-source-manifest.json'),'utf8').catch(()=>'{"sources":[]}'));
@@ -78,7 +78,7 @@ try{
     const message=partial
       ? `Частичное официальное расписание · ${courseEvents.length} событий, ${weeklyBlocks.length} назначений по неделям${missing.length?`. Нет полных назначений для групп: ${missing.map(x=>typeof x==='string'?x:`${x.stream??''}/${x.group} (${(x.missingKinds??[]).join(', ')})`).join(', ')}.`:''}${courseCoverage.quarantinedEventCount?` ${courseCoverage.quarantinedEventCount} назначений для групп ${(courseCoverage.quarantinedGroups??[]).join(', ')} скрыты из-за ошибок разбора PDF и перечислены как неподтверждённые.`:''}`
       : `Официальное расписание · ${courseEvents.length} событий, ${weeklyBlocks.length} назначений по неделям`;
-    await writeFile(join(dir,`${course}.json`),JSON.stringify({version:1,generatedAt:payload.generatedAt,program:'31.05.01',course,status:snapshotStatus,coverage:courseCoverage,events:courseEvents,weeklyBlocks,quarantinedEvents:payload.courses?.[String(course)]?.quarantinedEvents??[],issues,message,sourceUrl:payload.sourcePage,sourceName:'official-schedules.json'}));
+    await writeFile(join(dir,`${course}.json`),JSON.stringify({version:1,generatedAt:payload.generatedAt,program:'31.05.01',course,status:snapshotStatus,coverage:courseCoverage,events:courseEvents,weeklyBlocks,quarantinedEvents:payload.courses?.[String(course)]?.quarantinedEvents??[],issues,message,sourceUrl:payload.sourcePage,sourceName:'official-schedules.json',sourceDocuments:scheduleDocuments(payload.courses?.[String(course)]?.sources)}));
   }
 }catch(error){
   console.warn(`static schedule snapshot generation skipped: ${error instanceof Error?error.message:String(error)}`);
@@ -87,6 +87,7 @@ try{
 // Publish specialty snapshots generated from the official student page. This
 // file is source data (not a UI fixture) and contributes to the build fingerprint.
 try{
+  const {scheduleDocuments}=await import(pathToFileURL(join(dist,'core','validate.js')).href);
   const specialistPath=join(root,'data','program-schedules.json');
   const specialist=JSON.parse(await readFile(specialistPath,'utf8'));
   if(specialist?.schemaVersion!==1||!specialist?.programs||typeof specialist.programs!=='object')
@@ -108,7 +109,8 @@ try{
         program,course,status:recoveryOnly?(unpublished?'unpublished':'partial'):(courseData.status??(events.length?'live':'unpublished')),events,
         issues:[...(Array.isArray(courseData.issues)?courseData.issues:[]),...(unpublished?['UNPUBLISHED_DATA']:[]),...(recoveryOnly&&!unpublished?['LOCAL_RECOVERY_SNAPSHOT','SOURCE_BYTES_AND_SHA256_NOT_VERIFIED','NOT_FOR_PRODUCTION']:[])],
         message:recoveryOnly?fallbackMessage:(courseData.message??fallbackMessage),
-        sourceUrl:courseData.sourceUrl??specialist.sourcePage,sourceName:courseData.sourceName??programData.title}));
+        sourceUrl:courseData.sourceUrl??specialist.sourcePage,sourceName:courseData.sourceName??programData.title,
+        sourceDocuments:recoveryOnly?[]:scheduleDocuments(courseData.sources)}));
     }
   }
   console.log(`specialist snapshots bundled from official ingestion · ${Object.keys(specialist.programs).length} programs`);
