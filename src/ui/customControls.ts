@@ -1,3 +1,4 @@
+import {locale} from '../i18n/language.js';
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 let installed = false;
 let bodyObserver: MutationObserver | null = null;
@@ -14,22 +15,24 @@ function formatDate(value: string, type: string): string {
   const parts = dateValue(value).split('-').map(Number);
   if (parts.length !== 3 || !parts.every(Number.isFinite)) return value;
   const d = new Date(parts[0]!, parts[1]! - 1, parts[2]!, 12);
-  const text = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+  const text = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
   return type === 'datetime-local' ? `${text} · ${timeValue(value)}` : text;
 }
 
 function selectMarkup(select: HTMLSelectElement): string {
   const value = select.value;
+  const subjects=['taskSubjectFilter','resourceSubjectFilter','materialSubject','fileMaterialSubject'].includes(select.id);
   const options = Array.from(select.options).filter(o => !o.disabled).map((option, index) => {
     const selected = option.value === value;
     const icon = option.dataset.icon ? `<span class="ui-select-option-icon" aria-hidden="true">${esc(option.dataset.icon)}</span>` : '';
     const color = /^#[\da-f]{6}$/i.test(option.dataset.color ?? '') ? option.dataset.color! : '';
     const swatch = color ? `<i class="ui-select-option-swatch" style="--option-color:${color}" aria-hidden="true"></i>` : '';
-    return `<button type="button" role="option" class="ui-select-option ${selected ? 'selected' : ''}" aria-selected="${selected}" data-ui-select-option="${esc(option.value)}" data-ui-select-index="${index}" ${option.disabled ? 'disabled' : ''}><span class="ui-select-option-content">${icon}${swatch}<span>${esc(option.textContent ?? option.value)}</span></span>${selected ? '<span aria-hidden="true">✓</span>' : ''}</button>`;
+    return `<button type="button" role="option" class="ui-select-option ${selected ? 'selected' : ''}" aria-selected="${selected}" data-ui-select-option="${esc(option.value)}" data-ui-select-index="${index}" ${subjects&&option.value!=='all'?'data-public-text="subject"':''} ${option.disabled ? 'disabled' : ''}><span class="ui-select-option-content">${icon}${swatch}<span>${esc(option.textContent ?? option.value)}</span></span>${selected ? '<span aria-hidden="true">✓</span>' : ''}</button>`;
   }).join('');
   const current = select.selectedOptions[0]?.textContent ?? 'Выберите…';
-  const accessible = select.getAttribute('aria-label') || select.closest('label')?.textContent?.trim().split('\n')[0]?.trim() || 'Выбор';
-  return `<button type="button" class="ui-select-trigger" data-ui-select-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(accessible)}"> <span class="ui-select-value">${esc(current)}</span><span class="ui-select-chevron" aria-hidden="true">⌄</span></button><div class="ui-select-menu" role="listbox" aria-label="${esc(accessible)}" hidden>${options || '<span class="ui-select-empty">Нет вариантов</span>'}</div>`;
+  const label=select.labels?.[0]??select.closest('label');
+  const accessible = select.getAttribute('aria-label') || Array.from(label?.childNodes??[]).filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>node.textContent).join(' ').trim() || 'Выбор';
+  return `<button type="button" class="ui-select-trigger" data-ui-select-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(accessible)}"> <span class="ui-select-value" ${subjects&&value!=='all'?'data-public-text="subject"':''}>${esc(current)}</span><span class="ui-select-chevron" aria-hidden="true">⌄</span></button><div class="ui-select-menu" role="listbox" aria-label="${esc(accessible)}" hidden>${options || '<span class="ui-select-empty">Нет вариантов</span>'}</div>`;
 }
 
 function updateSelect(select: HTMLSelectElement): void {
@@ -79,7 +82,7 @@ function calendarMarkup(input: HTMLInputElement, open = false): string {
   const month = Number(input.dataset.uiMonth ?? selected.getMonth());
   const year = Number(input.dataset.uiYear ?? selected.getFullYear());
   const first = new Date(year, month, 1, 12);
-  const monthName = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' }).format(first);
+  const monthName = new Intl.DateTimeFormat(locale(), { month: 'long', year: 'numeric' }).format(first);
   const mondayOffset = (first.getDay() + 6) % 7;
   const count = new Date(year, month + 1, 0, 12).getDate();
   const today = isoLocalDate(new Date());
@@ -196,11 +199,24 @@ function installEvents(): void {
   });
 }
 
+function enhanceFile(input:HTMLInputElement):void{
+ if(input.dataset.uiFileManaged||input.hidden)return;
+ const style=getComputedStyle(input);if(style.display==='none'||style.opacity==='0')return;
+ input.dataset.uiFileManaged='true';
+ const wrapper=document.createElement('span');wrapper.className='ui-file-control';
+ const button=document.createElement('button');button.type='button';button.className='btn small ui-file-button';button.textContent='Выбрать файл';
+ const name=document.createElement('span');name.className='ui-file-name';name.setAttribute('aria-live','polite');
+ input.before(wrapper);wrapper.append(input,button,name);input.classList.add('ui-file-native');input.tabIndex=-1;
+ const update=()=>{const file=input.files?.[0];name.setAttribute('translate',file?'no':'yes');name.textContent=file?file.name+(input.files!.length>1?` +${input.files!.length-1}`:''):'Файл не выбран';};
+ button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();input.click();});input.addEventListener('change',update);update();
+}
 function scanControls(root: ParentNode): void {
   if (root instanceof HTMLSelectElement && !root.matches('[data-ui-opt-out]')) enhanceSelect(root);
   if (root instanceof HTMLInputElement && root.matches('input[type="date"],input[type="datetime-local"]')) enhanceDate(root);
+  if (root instanceof HTMLInputElement && root.type==='file') enhanceFile(root);
   root.querySelectorAll<HTMLSelectElement>('select:not([data-ui-opt-out])').forEach(enhanceSelect);
   root.querySelectorAll<HTMLInputElement>('input[type="date"],input[type="datetime-local"]').forEach(enhanceDate);
+  root.querySelectorAll<HTMLInputElement>('input[type="file"]').forEach(enhanceFile);
 }
 export function enhanceControls(root: ParentNode = document): void {
   installEvents(); scanControls(root);

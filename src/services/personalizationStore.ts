@@ -205,6 +205,7 @@ export function savePersonalization(next: PersonalizationState): Personalization
   const normalized = normalize(next);
   try { localStorage.setItem(KEY, JSON.stringify(normalized)); localStorage.setItem(MIGRATION_KEY, '2'); } catch (error) { throw new Error('Не удалось сохранить персонализацию. Уменьшите размер вложения или аватара.'); }
   cache = normalized;
+  if(typeof window!=='undefined')window.dispatchEvent(new Event('app:personalization-change'));
   return cache;
 }
 export function updatePersonalization(patch: Partial<PersonalizationState>): PersonalizationState {

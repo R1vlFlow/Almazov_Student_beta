@@ -5,7 +5,45 @@ import {readFile} from 'node:fs/promises';
 const time=await import('../dist/core/time.js');
 const {localDate,localTime,localDateTimeToUtc}=time;
 const {normalizeLiveEvents}=await import('../dist/core/validate.js');
-const {displayScheduleParts}=await import('../dist/core/calendar.js');
+const {calendarEventDate,calendarEventTime,displayScheduleParts,indexCalendarPeriod,scheduleToCalendarEvent}=await import('../dist/core/calendar.js');
+
+test('the visible calendar preserves ongoing personal events and the official Moscow exam date',()=>{
+  const dates=['2026-12-24','2026-12-25','2026-12-26'];
+  const events=[
+    {id:'overnight',startAt:'2026-12-24T05:00:00Z',endAt:'2026-12-25T09:00:00Z'},
+    {id:'exam',startAt:'2026-12-24T06:00:00Z',endAt:'2026-12-24T06:00:00Z',assessment:{date:'2026-12-24'}},
+    {id:'other',startAt:'2026-12-27T09:00:00Z',endAt:'2026-12-27T10:00:00Z'},
+    {id:'invalid',startAt:'broken',endAt:'broken'}
+  ];
+  const {visible,byDay,starts}=indexCalendarPeriod(events,dates,'America/Los_Angeles');
+  assert.deepEqual(visible.map(e=>e.id),['overnight','exam']);
+  assert.deepEqual(byDay.get('2026-12-24').map(e=>e.id),['overnight','exam']);
+  assert.deepEqual(byDay.get('2026-12-25').map(e=>e.id),['overnight']);
+  assert.equal(starts.get('2026-12-24'),1);
+});
+
+test('group 124 keeps Friday sport and Saturday chemistry on their Moscow timetable in a western time zone',async()=>{
+  const source=JSON.parse(await readFile('dist/data/schedules/31.05.01/1.json','utf8'));
+  const practice=source.events.find(e=>e.group==='124'&&e.date==='2026-12-04'&&e.subject==='Физическая культура и спорт');
+  const chemistry=source.events.find(e=>e.group==='ALL'&&e.stream==='B'&&e.date==='2026-12-05'&&e.subject==='Химия');
+  assert.ok(practice&&chemistry);
+  const zone='America/Los_Angeles';
+  const sport=scheduleToCalendarEvent(practice,zone);
+  const lesson=scheduleToCalendarEvent(chemistry,zone);
+  const personal={...lesson,id:'personal',kind:'personal',title:'Личное событие'};
+  assert.equal(calendarEventTime(sport,zone),'11:00');
+  assert.equal(calendarEventDate(lesson,zone),'2026-12-05');
+  assert.equal(calendarEventTime(lesson,zone),'10:50');
+  assert.equal(calendarEventDate(personal,zone),'2026-12-04');
+  assert.equal(calendarEventTime(personal,zone),'23:50');
+  const calendar=indexCalendarPeriod([sport,lesson,personal],['2026-12-04','2026-12-05'],zone);
+  assert.ok(calendar.byDay.get('2026-12-05').includes(lesson));
+  assert.ok(!calendar.byDay.get('2026-12-04').includes(lesson));
+  assert.ok(calendar.byDay.get('2026-12-04').includes(personal));
+  const links=source.sourceDocuments.filter(e=>e.stream==='B');
+  assert.ok(links.some(e=>e.url===practice.sourceUrl&&Number.isFinite(Date.parse(e.checkedAt))));
+  assert.ok(links.some(e=>e.url===chemistry.sourceUrl&&new URL(e.url).hostname==='education.almazovcentre.ru'));
+});
 
 test('timezone conversion preserves Zurich summer time',()=>{
   const utc=localDateTimeToUtc('2026-07-01T10:00','Europe/Zurich');

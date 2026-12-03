@@ -32,9 +32,8 @@ const awaitSource=async(path)=>readFile(new URL(path,import.meta.url),'utf8');
 test('schedule boot tolerates a not-yet-created empty state and always exits loading',()=>{
  assert.match(app,/document\.getElementById\('emptyState'\)\?\.remove\(\)/);
  assert.doesNotMatch(app,/\$\('emptyState'\)\?\.remove\(\)/);
- assert.match(app,/async function reloadEvents\(\)[\s\S]*?catch\(error\)[\s\S]*?state\.status='error'/);
- assert.match(app,/state\.status==='loading'&&state\.scheduleMode!=='kug'[\s\S]*?renderSkeleton\(\)/);
- assert.match(app,/state\.scheduleMode==='kug'&&state\.kugStatus==='loading'[\s\S]*?renderSkeleton\(\)/);
+ assert.match(app,/async function reloadEvents\(periodOnly=false\)[\s\S]*?catch\(error\)[\s\S]*?state\.status='error'/);
+ assert.match(app,/state\.scheduleMode==='kug'\?state\.kugStatus==='loading':state\.status==='loading'[\s\S]*?renderSkeleton\(\)/);
 });
 
 test('modals stay outside document flow unless explicitly opened',()=>{
@@ -139,7 +138,7 @@ test('network loading has bounded timeouts',async()=>{
 
 test('day/week schedule uses compact cards instead of the legacy vertical time grid',()=>{
  assert.match(app,/function renderCardSchedule\(/);
- assert.match(app,/renderList\(events\):renderCardSchedule\(events,dates\)/);
+ assert.match(app,/renderList\(events\):renderCardSchedule\(byDay,dates,sessionDates\)/);
  assert.doesNotMatch(app,/function renderTimeGrid\(/);
  assert.doesNotMatch(app,/function currentTimeLine\(/);
  assert.match(css,/\.schedule-card-grid/);
@@ -166,10 +165,11 @@ test('phone lesson cards explicitly distinguish practice and lectures',()=>{
 });
 
 test('month day selection opens a day instead of remaining on the month',()=>{
- assert.match(app,/if\(target.dataset.jumpDate\)\{[^}]*state.view='day';await reloadEvents\(\)/);
+ assert.match(app,/if\(target.dataset.jumpDate\)\{[^}]*state.view='day';await reloadEvents\(true\)/);
  assert.doesNotMatch(app,/if\(state.view==='month'\)\{\}/);
 });
 test('view changes do not render every hidden page or pre-render the whole calendar',()=>{
  assert.match(app,/if\(state.page==='home'\)renderHome\(\)/);
- assert.match(app,/state.view=target.dataset.view as ViewMode;await reloadEvents\(\);return/);
+ assert.match(app,/state.view=target.dataset.view as ViewMode;await reloadEvents\(true\);return/);
+ assert.match(app,/if\(inactive.firstChild\)inactive.replaceChildren\(\)/);
 });

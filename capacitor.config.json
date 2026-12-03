@@ -11,5 +11,11 @@
   "server": {
     "androidScheme": "https",
     "cleartext": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_almazov",
+      "iconColor": "#315fce"
+    }
   }
 }

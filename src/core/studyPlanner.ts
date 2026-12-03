@@ -1,5 +1,6 @@
+import {locale} from '../i18n/language.js';
 import type {Task, UserProfile} from './types.js';
-import type {CalendarEvent} from './calendar.js';
+import {calendarEventDate,type CalendarEvent} from './calendar.js';
 import {addDays} from './date.js';
 import {localDate, localDateTimeToUtc} from './time.js';
 import {subjectColorKey} from '../services/personalizationStore.js';
@@ -37,7 +38,7 @@ export function taskDueDay(task: Task,timeZone: string): string | null {
 export function taskDeadlineLabel(task: Task,timeZone: string): string {
   if (!task.due) return 'Без срока';
   const at=taskDueAt(task,timeZone);if(at===null)return 'Проверьте срок задания';
-  const date=new Intl.DateTimeFormat('ru-RU',{timeZone,dateStyle:'medium',...(!task.due.includes('T')?{}:{timeStyle:'short' as const})}).format(at);
+  const date=new Intl.DateTimeFormat(locale(),{timeZone,dateStyle:'medium',...(!task.due.includes('T')?{}:{timeStyle:'short' as const})}).format(at);
   return date;
 }
 export function taskDueFilter(task: Task,filter: string,today: string,timeZone: string,now=Date.now()): boolean {
@@ -57,8 +58,8 @@ export function preparationTasks(tasks: Task[],events: CalendarEvent[],profile: 
 /** Double parts are one preparation item. Unrelated consecutive lessons stay separate. */
 export function preparationLessons(events: CalendarEvent[],date: string,timeZone: string): CalendarEvent[] {
   const result:CalendarEvent[]=[],doubles=new Map<string,CalendarEvent>();
-  for(const event of events.filter(e=>e.status!=='cancelled'&&localDate(e.startAt,timeZone)===date).sort((a,b)=>a.startAt.localeCompare(b.startAt))){
-    const key=event.doubleOf?`${event.kind}:${event.doubleOf}:${localDate(event.startAt,timeZone)}`:'';
+  for(const event of events.filter(e=>e.status!=='cancelled'&&calendarEventDate(e,timeZone)===date).sort((a,b)=>a.startAt.localeCompare(b.startAt))){
+    const key=event.doubleOf?`${event.kind}:${event.doubleOf}:${date}`:'';
     const old=key?doubles.get(key):undefined;
     if(old){if(event.endAt>old.endAt)old.endAt=event.endAt;continue;}
     const copy={...event};result.push(copy);if(key)doubles.set(key,copy);

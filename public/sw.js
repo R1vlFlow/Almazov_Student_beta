@@ -17,6 +17,24 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
 
 self.addEventListener('message',event=>{if(event.data?.type==='SKIP_WAITING')event.waitUntil(self.skipWaiting());});
 
+self.addEventListener('notificationclick',event=>{
+  if(event.notification.data?.owner!=='almazov-reminders-v1')return;
+  event.notification.close();
+  const raw=event.notification.data.target||{};
+  const target={page:raw.page==='homework'?'homework':'schedule'};
+  if(typeof raw.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(raw.date))target.date=raw.date;
+  if(typeof raw.taskId==='string'&&raw.taskId.length<=200)target.taskId=raw.taskId;
+  event.waitUntil((async()=>{
+    const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const existing=clients.find(client=>client.url.startsWith(self.registration.scope));
+    if(existing){existing.postMessage({type:'ALMAZOV_NOTIFICATION_OPEN',target});await existing.focus();return;}
+    const url=new URL('./',self.registration.scope);url.searchParams.set('page',target.page);url.searchParams.set('n-page',target.page);
+    if(target.date)url.searchParams.set('n-date',target.date);
+    if(target.taskId)url.searchParams.set('n-task',target.taskId);
+    await self.clients.openWindow(url.href);
+  })());
+});
+
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
   const keys=await caches.keys();
   await Promise.all(keys.filter(key=>key!==CACHE_NAME&&(

@@ -70,3 +70,67 @@ test('Excel import searches later worksheets when the first sheet is a cover pag
   assert.equal(rows.length,1);
   assert.deepEqual([rows[0].date,rows[0].start,rows[0].end],['2026-10-17','09:00','10:35']);
 });
+
+const target={program:'31.05.01',course:4,group:'423'};
+
+test('CSV uses the table delimiter after a title and accepts repeated, reordered headings',async()=>{
+  const csv=[
+    'Практические занятия; осень; 4 курс',
+    'Дата,Предмет,Время,Группа',
+    '2026-12-02,"Хирургия, практика",09:00–10:35,423',
+    'Группа,Время,Предмет,Дата',
+    '423,11:00–12:35,Терапия,2026-12-03',
+  ].join('\r\n');
+  const rows=await parsePracticeScheduleFile(file('blocks.csv',csv),target);
+  assert.deepEqual(rows.map(row=>[row.subject,row.date,row.start]),[
+    ['Хирургия, практика','2026-12-02','09:00'],['Терапия','2026-12-03','11:00']
+  ]);
+});
+
+test('empty subjects and invalid dates are never replaced with group metadata or date fragments',async()=>{
+  const csv=[
+    'Дата;Начало;Окончание;Предмет;Аудитория;Группа',
+    '31.11.2026;09:00;10:35;Неверная дата;Школа;423',
+    '02.12.2026;09:00;10:35;;Школа;423',
+    '02.12.2026;;10:35;Без начала;09:00;423',
+    '02.12.2026;09:00;10:35;Хирургия;Школа;423',
+  ].join('\n');
+  const rows=await parsePracticeScheduleFile(file('dates.csv',csv),target);
+  assert.deepEqual(rows.map(row=>[row.date,row.subject]),[['2026-12-02','Хирургия']]);
+});
+
+test('Excel expands actual merged date/group cells and keeps consecutive classes',async()=>{
+  const book=XLSX.utils.book_new();
+  const sheet=XLSX.utils.aoa_to_sheet([
+    ['Дата','Время','Предмет','Группа'],
+    ['02.12.2026','09:00–10:35','Хирургия','423'],
+    [null,'11:00–12:35','Хирургия',null],
+    ['03.12.2026','13:30–14:55','Терапия','422'],
+    [null,'15:05–16:30','Терапия',null],
+  ]);
+  sheet['!merges']=['A2:A3','D2:D3','A4:A5','D4:D5'].map(XLSX.utils.decode_range);
+  XLSX.utils.book_append_sheet(book,sheet,'ПЗ');
+  const rows=await parsePracticeScheduleFile(file('merges.xlsx',XLSX.write(book,{type:'array',bookType:'xlsx'})),target);
+  assert.deepEqual(rows.map(row=>[row.date,row.start,row.subject,row.group]),[
+    ['2026-12-02','09:00','Хирургия','423'],['2026-12-02','11:00','Хирургия','423']
+  ]);
+});
+
+test('ICS translates named zones and UTC into Moscow time and skips cancelled and all-day events',async()=>{
+  const events=[
+    ['DTSTART;TZID=Asia/Yekaterinburg:20261202T110000','DTEND;TZID=Asia/Yekaterinburg:20261202T123500','SUMMARY:Хирургия'],
+    ['DTSTART:20261202T080000Z','DTEND:20261202T093500Z','SUMMARY:Терапия'],
+    ['DTSTART;VALUE=DATE:20261202','DTEND;VALUE=DATE:20261203','SUMMARY:Весь день'],
+    ['DTSTART:20261202T090000','DTEND:20261202T103500','SUMMARY:Отмена','STATUS:CANCELLED'],
+  ];
+  const ics=['BEGIN:VCALENDAR',...events.flatMap(event=>['BEGIN:VEVENT',...event,'END:VEVENT']),'END:VCALENDAR'].join('\r\n');
+  const rows=await parsePracticeScheduleFile(file('zones.ics',ics),target);
+  assert.deepEqual(rows.map(row=>[row.subject,row.start,row.end]),[
+    ['Хирургия','09:00','10:35'],['Терапия','11:00','12:35']
+  ]);
+});
+
+test('ICS does not silently import only the first occurrence of a recurring class',async()=>{
+  const ics=['BEGIN:VCALENDAR','BEGIN:VEVENT','DTSTART:20261202T090000','DTEND:20261202T103500','RRULE:FREQ=WEEKLY;COUNT=4','SUMMARY:Хирургия','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  await assert.rejects(parsePracticeScheduleFile(file('recurring.ics',ics),target),/повторяющиеся занятия/);
+});

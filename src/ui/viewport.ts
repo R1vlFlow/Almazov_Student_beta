@@ -21,11 +21,13 @@ export function initViewport(){
   const keyboard=!!(unzoomed&&visual&&editable&&window.innerHeight-visual.height>100);
   const fingerprint=JSON.stringify([layout.mode,content,layout.navigation,keyboard,window.innerHeight]);if(last===fingerprint)return;last=fingerprint;
   const main=document.getElementById('main'),scroll=segmented!==wasSegmented?(wasSegmented?main?.scrollTop??0:window.scrollY):null;
-  root.style.setProperty('--layout-viewport-height',window.innerHeight+'px');root.dataset.viewportLayout=layout.mode;root.dataset.dualNavigation=String(!!layout.navigation);root.dataset.compactLayout=String(content.width<=680);root.dataset.shortViewport=String(content.height<=500);root.dataset.keyboardOpen=String(keyboard);
+  const compact=String(content.width<=680),compactChanged=root.dataset.compactLayout!==compact;
+  root.style.setProperty('--layout-viewport-height',window.innerHeight+'px');root.dataset.viewportLayout=layout.mode;root.dataset.dualNavigation=String(!!layout.navigation);root.dataset.compactLayout=compact;root.dataset.shortViewport=String(content.height<=500);root.dataset.keyboardOpen=String(keyboard);
   for(const [key,value] of Object.entries({left:content.x,top:content.y,width:content.width,height:content.height}))root.style.setProperty('--content-'+key,value+'px');
   if(layout.navigation)for(const [key,value] of Object.entries(layout.navigation))root.style.setProperty('--navigation-'+({x:'left',y:'top'}[key as 'x'|'y']??key),value+'px');
   if(scroll!==null){if(segmented){window.scrollTo(0,0);if(main)main.scrollTop=scroll;}else{if(main)main.scrollTop=0;window.scrollTo(0,scroll);}}
   wasSegmented=segmented;
+  if(compactChanged)window.dispatchEvent(new Event('app:calendar-layout-change'));
   if(keyboard&&editable&&document.querySelector('.modal-backdrop.open'))requestAnimationFrame(()=>active?.scrollIntoView({block:'nearest',behavior:'instant'}));
  };
  const schedule=()=>{if(!pending){pending=true;requestAnimationFrame(update);}};

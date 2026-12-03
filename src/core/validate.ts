@@ -1,7 +1,23 @@
-import type { ScheduleEvent, ScheduleIndex, ScheduleWeeklyBlock, ProgramCode, Course } from './types.js';
+import type { ScheduleDocument, ScheduleEvent, ScheduleIndex, ScheduleWeeklyBlock, ProgramCode, Course } from './types.js';
 import { cleanLocation, cleanSubject, cleanTeacher, isoDate, normalizeCourse, normalizeGroup, normalizeHalf, normalizeStream, normalizeTime, normalizeTimeRange, normalizeType } from './normalize.js';
 
 export interface ValidationIssue{level:'error'|'warning';index:number;message:string;field?:string;}
+
+export function scheduleDocuments(rows:unknown):ScheduleDocument[]{
+  if(!Array.isArray(rows))return [];
+  const documents=new Map<string,ScheduleDocument>();
+  for(const row of rows){
+    if(!row||row.status==='quarantined'||typeof row.url!=='string'||typeof row.title!=='string'
+        ||typeof row.sha256!=='string'||!/^[0-9a-f]{64}$/.test(row.sha256)
+        ||typeof row.checkedAt!=='string'||!Number.isFinite(Date.parse(row.checkedAt)))continue;
+    try{
+      const url=new URL(row.url);
+      if(url.origin!=='https://education.almazovcentre.ru'||url.username||url.password)continue;
+      documents.set(url.href,{url:url.href,title:row.title,sha256:row.sha256,checkedAt:row.checkedAt,stream:normalizeStream(row.stream)??undefined});
+    }catch{/* Ignore malformed document URLs. */}
+  }
+  return [...documents.values()];
+}
 
 const VALID_PROGRAMS=new Set<ProgramCode>(['31.05.01','31.05.02','37.05.01']);
 export function validateScheduleIndex(payload:unknown):{ok:boolean;issues:ValidationIssue[]}{

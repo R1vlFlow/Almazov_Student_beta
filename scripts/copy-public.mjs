@@ -15,7 +15,7 @@ await mkdir(join(dist,'data'),{recursive:true});
 await cp(join(root,'public','data'),join(dist,'data'),{recursive:true});
 
 try{
-  const {normalizeLiveEvents,normalizeWeeklyBlocks}=await import(pathToFileURL(join(dist,'core','validate.js')).href);
+  const {normalizeLiveEvents,normalizeWeeklyBlocks,scheduleDocuments}=await import(pathToFileURL(join(dist,'core','validate.js')).href);
   const payload=JSON.parse(await readFile(join(root,'data','official-schedules.json'),'utf8'));
   const curatedKug=JSON.parse(await readFile(join(root,'data','kug.json'),'utf8'));
   const kugManifest=JSON.parse(await readFile(join(root,'data','kug-source-manifest.json'),'utf8').catch(()=>'{"sources":[]}'));
@@ -78,7 +78,7 @@ try{
     const message=partial
       ? `Частичное официальное расписание · ${courseEvents.length} событий, ${weeklyBlocks.length} назначений по неделям${missing.length?`. Нет полных назначений для групп: ${missing.map(x=>typeof x==='string'?x:`${x.stream??''}/${x.group} (${(x.missingKinds??[]).join(', ')})`).join(', ')}.`:''}${courseCoverage.quarantinedEventCount?` ${courseCoverage.quarantinedEventCount} назначений для групп ${(courseCoverage.quarantinedGroups??[]).join(', ')} скрыты из-за ошибок разбора PDF и перечислены как неподтверждённые.`:''}`
       : `Официальное расписание · ${courseEvents.length} событий, ${weeklyBlocks.length} назначений по неделям`;
-    await writeFile(join(dir,`${course}.json`),JSON.stringify({version:1,generatedAt:payload.generatedAt,program:'31.05.01',course,status:snapshotStatus,coverage:courseCoverage,events:courseEvents,weeklyBlocks,quarantinedEvents:payload.courses?.[String(course)]?.quarantinedEvents??[],issues,message,sourceUrl:payload.sourcePage,sourceName:'official-schedules.json'}));
+    await writeFile(join(dir,`${course}.json`),JSON.stringify({version:1,generatedAt:payload.generatedAt,program:'31.05.01',course,status:snapshotStatus,coverage:courseCoverage,events:courseEvents,weeklyBlocks,quarantinedEvents:payload.courses?.[String(course)]?.quarantinedEvents??[],issues,message,sourceUrl:payload.sourcePage,sourceName:'official-schedules.json',sourceDocuments:scheduleDocuments(payload.courses?.[String(course)]?.sources)}));
   }
 }catch(error){
   console.warn(`static schedule snapshot generation skipped: ${error instanceof Error?error.message:String(error)}`);
@@ -87,6 +87,7 @@ try{
 // Publish specialty snapshots generated from the official student page. This
 // file is source data (not a UI fixture) and contributes to the build fingerprint.
 try{
+  const {scheduleDocuments}=await import(pathToFileURL(join(dist,'core','validate.js')).href);
   const specialistPath=join(root,'data','program-schedules.json');
   const specialist=JSON.parse(await readFile(specialistPath,'utf8'));
   if(specialist?.schemaVersion!==1||!specialist?.programs||typeof specialist.programs!=='object')
@@ -108,7 +109,8 @@ try{
         program,course,status:recoveryOnly?(unpublished?'unpublished':'partial'):(courseData.status??(events.length?'live':'unpublished')),events,
         issues:[...(Array.isArray(courseData.issues)?courseData.issues:[]),...(unpublished?['UNPUBLISHED_DATA']:[]),...(recoveryOnly&&!unpublished?['LOCAL_RECOVERY_SNAPSHOT','SOURCE_BYTES_AND_SHA256_NOT_VERIFIED','NOT_FOR_PRODUCTION']:[])],
         message:recoveryOnly?fallbackMessage:(courseData.message??fallbackMessage),
-        sourceUrl:courseData.sourceUrl??specialist.sourcePage,sourceName:courseData.sourceName??programData.title}));
+        sourceUrl:courseData.sourceUrl??specialist.sourcePage,sourceName:courseData.sourceName??programData.title,
+        sourceDocuments:recoveryOnly?[]:scheduleDocuments(courseData.sources)}));
     }
   }
   console.log(`specialist snapshots bundled from official ingestion · ${Object.keys(specialist.programs).length} programs`);
@@ -121,6 +123,7 @@ try{
 
 // Generate the source-integrity and coverage report before fingerprinting so
 // the report and per-course partial states belong to this exact build.
+await writeFile(join(dist,'data','assessments.json'),await readFile(join(root,'data','assessments.json')));
 await import('./generate-data-coverage.mjs');
 
 async function walk(dir){
@@ -137,6 +140,7 @@ async function walk(dir){
 // without installed dependencies may still run functional QA; release workflows
 // set REQUIRE_MINIFICATION=1 so a production artifact cannot be published unminified.
 let minified=false;
+let releaseModules;
 let esbuild=null;
 try { esbuild=await import('esbuild'); }
 catch(error) {
@@ -145,10 +149,12 @@ catch(error) {
 }
 if(esbuild){
   const entry=join(dist,'main.js');
-  const bundled=await esbuild.build({entryPoints:[entry],outfile:entry,bundle:true,minify:true,format:'esm',target:['es2022'],legalComments:'none',write:false});
-  const output=bundled.outputFiles?.find(f=>f.path.endsWith('.js'));
-  if(!output)throw new Error('esbuild did not emit the bundled application entry');
-  await writeFile(entry,output.text);
+  // Keep the prepared English catalogue lazy; Russian startup does not need its text.
+  const publicCatalogue={name:'lazy-public-catalogue',setup(build){build.onResolve({filter:/^\.\/publicMessages\.js$/},()=>({path:'./i18n/publicMessages.js',external:true}));}};
+  const bundled=await esbuild.build({entryPoints:[entry],outdir:dist,bundle:true,splitting:true,minify:true,format:'esm',target:['es2022'],chunkNames:'[name]-[hash]',plugins:[publicCatalogue],legalComments:'none',write:false});
+  if(!bundled.outputFiles?.some(file=>relative(dist,file.path)==='main.js'))throw new Error('esbuild did not emit the bundled application entry');
+  releaseModules=bundled.outputFiles.map(file=>file.path);
+  for(const file of bundled.outputFiles)await writeFile(file.path,file.text);
   for(const name of ['styles.css','boot.js','runtime-config.js','telemetry.js']){
     const path=join(dist,name);const source=await readFile(path,'utf8');
     const result=await esbuild.transform(source,{loader:name.endsWith('.css')?'css':'js',minify:true,target:'es2022',legalComments:'none'});
@@ -184,7 +190,10 @@ let html=await readFile(join(dist,'index.html'),'utf8');
 html=html.replace(/<html\b([^>]*)>/i,(_match,attrs)=>`<html${attrs} data-build-id="${buildId}">`);
 html=html.replace(/(<meta\s+name="description"[^>]*>)/i,`$1\n<meta name="app-build" content="${buildId}">`);
 html=html.replace(/((?:src|href)="\.\/)(boot\.js|runtime-config\.js|telemetry\.js|styles\.css|splash\.css|main\.js|manifest\.webmanifest)(?:\?[^\"]*)?("\s*)/g,`$1$2?v=${buildId}$3`);
+html=html.replace(/(href="\.\/assets\/fonts\/[^"]+\.woff2)(")/g,`$1?v=${buildId}$2`);
+html=html.replace(/((?:src|href)="\.\/assets\/)(logo\.png|penguins\.webp|pwa-192\.png|pwa-512\.png)(?:\?[^"]*)?(")/g,`$1$2?v=${buildId}$3`);
 await writeFile(join(dist,'index.html'),html);
+for(const name of ['styles.css','splash.css']){const file=join(dist,name);const css=await readFile(file,'utf8');await writeFile(file,css.replace(/url\((['"]?)(\.\/assets\/fonts\/[^)'"]+\.woff2)\1\)/g,(_match,quote,url)=>`url(${quote}${url}?v=${buildId}${quote})`));}
 
 const jsFiles=(await walk(dist)).filter(path=>path.endsWith('.js')&&!path.endsWith(`${sep}sw.js`));
 for(const path of jsFiles){
@@ -196,8 +205,11 @@ for(const path of jsFiles){
 // Versioned assets make the SW install safe even while an older SW still
 // controls the page. Do not precache index.html: navigation is network-first.
 const versionedPaths=[
-  './assets/fonts/source-sans-3.woff2', './styles.css', './splash.css', './boot.js', './manifest.webmanifest', './offline.html',
-  ...jsFiles.map(path=>'./'+relative(dist,path).split(sep).join('/'))
+  './assets/logo.png', './assets/penguins.webp', './assets/pwa-192.png', './assets/pwa-512.png',
+  './assets/fonts/source-sans-3.woff2', './assets/fonts/neucha-cyrillic.woff2', './assets/fonts/neucha-latin.woff2', './styles.css', './splash.css', './boot.js', './manifest.webmanifest', './offline.html',
+  // Offline production uses the same module graph as online. Avoid caching a second copy of every bundled source module.
+  ...(releaseModules?[...releaseModules,join(dist,'i18n','publicMessages.js'),join(dist,'runtime-config.js'),join(dist,'telemetry.js')]:jsFiles)
+    .map(path=>'./'+relative(dist,path).split(sep).join('/'))
 ].map(path=>`${path}?v=${buildId}`);
 const uniqueVersionedPaths=[...new Set(versionedPaths)];
 let sw=await readFile(join(dist,'sw.js'),'utf8');

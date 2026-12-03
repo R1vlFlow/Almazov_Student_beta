@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-import json,re,sys,datetime
+import json,re,sys,datetime,hashlib
 from collections import Counter
 from pathlib import Path
-from urllib.parse import urljoin
 import requests
-from bs4 import BeautifulSoup
 import fitz
 import pdfplumber
-from universal_schedule_ingest import sniff_format, decode_rows, parse_source_bytes
+from universal_schedule_ingest import sniff_format, decode_rows, parse_source_bytes, parse_week_spec
 from source_integrity import source_provenance
 from cycle_dates import describe_week_cells, cell_week_span, resolve_cycle_dates
 
-PAGE='https://education.almazovcentre.ru/about_institute/programm/specialist_programme/student/'
+from official_source_discovery import (PAGE, course_hint, kind_hint, lecture_period,
+                                       program_hint, read_document_links, stream_hint, official_url,
+                                       semester_hint, document_heading)
+from source_integrity import academic_year_from_text
 OUT=Path('data/official-schedules.json')
 SEMESTER_START=datetime.date(2026,8,31)
+SUPPORTED_ACADEMIC_YEAR=f'{SEMESTER_START.year}/{SEMESTER_START.year + 1}'
 DAY_ALIASES={
     'пн':0,'понедельник':0,
     'вт':1,'вторник':1,
@@ -270,11 +272,7 @@ def event_sort_key(event):
         str(event.get('subject') or ''),
     )
 def parse_weeks(spec):
-    nums=[]
-    for a,b in re.findall(r'(\d+)\s*[-–—]\s*(\d+)',spec): nums.extend(range(int(a),int(b)+1))
-    rest=re.sub(r'\d+\s*[-–—]\s*\d+','',spec)
-    nums.extend(int(x) for x in re.findall(r'\d{1,2}',rest))
-    return sorted(set(n for n in nums if 1<=n<=52))
+    return parse_week_spec(spec)
 def week_start(n): return (SEMESTER_START+datetime.timedelta(days=7*(int(n)-1))).isoformat()
 def week_number_for_date(d): return ((d-SEMESTER_START).days//7)+1 if d>=SEMESTER_START else 1
 def parse_date_hint(s):
@@ -1666,242 +1664,85 @@ def parse_practice(doc_bytes, course, url, stream):
     return out
 
 
-# Current 2026/27 public schedule URLs. They are a fallback only: the workflow
-# first discovers PDFs from the official page, then uses this manifest if the
-# page markup changes. Keeping a fallback prevents a harmless HTML redesign
-# from making the first synchronization empty.
-FALLBACK_SOURCES=[
-('1','A','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_1k_a_osen_1-nedelya.pdf'),
-('1','A','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_1k_a_osen-2.pdf'),
-('1','B','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_1k_b_osen_1-nedelya.pdf'),
-('1','B','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_1k_b_osen-2.pdf'),
-('1','A','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/09/1k_ld_a-26-27-na-sajt.pdf'),
-('1','B','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/09/1k_ld_b-26-27-na-sajt.pdf'),
-('2','A','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_2k_a_osen-3.pdf'),
-('2','B','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_2k_b_osen-2.pdf'),
-('2','A','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/09/2k_ld_a-26-27-na-sajt.pdf'),
-('2','B','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/09/2k_ld_b-26-27-na-sajt.pdf'),
-('3','A','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/08/raspisanielekczij_3k_a_osen_1-nedelya-1.pdf'),
-('3','A','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_3k_a_osen-1.pdf'),
-('3','B','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/08/raspisanielekczij_3k_b_osen_1-nedelya-1.pdf'),
-('3','B','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_3k_b_osen-1.pdf'),
-('3','A','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/09/3k_ld_a-26-27-na-sajt.pdf'),
-('3','B','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/09/3k_ld_b-26-27-na-sajt.pdf'),
-('4','A','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/08/raspisanielekczij_4k_a_osen_1-nedelya.pdf'),
-('4','A','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_4k_a_osen-1.pdf'),
-('4','B','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/08/raspisanielekczij_4k_b_osen_1-nedelya.pdf'),
-('4','B','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_4k_b_osen-1.pdf'),
-('4','A','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/10/4k_ld_a-26-27-na-sajt.pdf'),
-('4','B','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/09/4k_ld_b-26-27-na-sajt.pdf'),
-('5','A','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/08/raspisanielekczij_5k_a_osen_1-nedelya.pdf'),
-('5','A','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_5k_a_osen-1-1.pdf'),
-('5','B','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/08/raspisanielekczij_5k_b_osen_1-nedelya.pdf'),
-('5','B','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_5k_b_osen-1.pdf'),
-('5','A','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/09/5k_ld_a-26-27-na-sajt.pdf'),
-('5','B','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/09/5k_ld_b-26-27-na-sajt.pdf'),
-('6','','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_6k_osen_1-nedelya.pdf'),
-('6','','lecture','https://education.almazovcentre.ru/wp-content/uploads/2026/09/raspisanielekczij_6k_osen.pdf'),
-('6','','practice','https://education.almazovcentre.ru/wp-content/uploads/2026/09/6k_ld-26-27-na-sajt-1.pdf'),
-]
+def mandatory_schedule_roles():
+    roles = {(str(course), stream, role)
+             for course in range(1, 7)
+             for stream in (('A', 'B') if course < 6 else ('',))
+             for role in ('lecture-semester', 'practice')}
+    # Keep coverage of first-week sheets that were part of the verified
+    # snapshot, without binding the obligation to their former file names.
+    try:
+        previous = json.loads(OUT.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return roles
+    for course, record in previous.get('courses', {}).items():
+        for source in record.get('sources', []):
+            if (source.get('kind') == 'lecture' and source.get('academicYearInDocument') == SUPPORTED_ACADEMIC_YEAR
+                    and lecture_period(source.get('title', ''), source.get('url', '')) == 'first-week'):
+                roles.add((course, source.get('stream') or '', 'lecture-first-week'))
+    return roles
 
-def session():
+
+def session(retries=4):
     s=requests.Session()
-    retry=requests.adapters.Retry(total=4,connect=4,read=4,backoff_factor=1.2,status_forcelist=(429,500,502,503,504),allowed_methods=frozenset(['GET']))
+    retry=requests.adapters.Retry(total=retries,connect=retries,read=retries,backoff_factor=1.2,status_forcelist=(429,500,502,503,504),allowed_methods=frozenset(['GET']))
     s.mount('https://',requests.adapters.HTTPAdapter(max_retries=retry,pool_connections=20,pool_maxsize=20))
     s.headers.update({'User-Agent':'Almazov-Student-Schedule-Sync/4.9.0-rc.1','Accept':'text/html,application/pdf,*/*'})
     return s
 
 def classify_pdf(text, url, hinted_course=None, hinted_stream=None, hinted_kind=None):
-    """Classify an official schedule PDF conservatively.
-
-    Printed document headings override stale filenames. URL metadata is a fallback.
-    Reject known non-schedule documents unless the source URL and metadata
-    independently identify a specific schedule PDF.
-    """
-    t=norm(text)
-    low=t.lower()
-    ulow=url.lower()
-
-    course_match=re.search(r'(?<!\d)([1-6])k(?:[_-]|\.)', ulow, re.I)
-    course=int(course_match.group(1)) if course_match else None
-
-    stream_match=re.search(r'[_-]([ab])(?:[_-]|\.|$)', ulow, re.I)
-    stream_url=('A' if stream_match and stream_match.group(1).lower()=='a' else
-                'B' if stream_match else None)
-
-    if re.search(r'_ld(?:_|-|\.)', ulow):
-        kind_url='practice'
-    elif ('raspisanielekczij' in ulow or 'lekcz' in ulow or 'лекц' in ulow):
-        kind_url='lecture'
-    else:
-        kind_url=None
-
-    explicit_non_schedule = (
-        re.search(r'(?<![а-яёa-z])педиатрия(?![а-яёa-z])', low, re.I) or
-        re.search(r'клиническая\s+психология', low, re.I) or
-        re.search(r'(?<![а-яёa-z])куг(?![а-яёa-z])', low, re.I) or
-        re.search(r'индивидуальн(?:ый|ая|ое|ые)?\s+(?:учебн|план)', low, re.I)
-    )
-    if explicit_non_schedule and not (course and stream_url and kind_url):
+    """Resolve identity from the document heading, then the page, then the filename."""
+    heading = document_heading(text)
+    code = re.search(r'\b(31\.05\.01|31\.05\.02|37\.05\.01)\b', heading)
+    faculty = code[1] if code else program_hint(heading)
+    if faculty in ('31.05.02', '37.05.01'):
         return None
-
-    if not course:
-        m=re.search(r'(?<!\d)([1-6])\s*курс', t, re.I)
-        course=int(m.group(1)) if m else hinted_course
-
-    # The document heading is the primary source of truth. URL names are a
-    # fallback only: official links occasionally keep an old filename while the
-    # PDF itself is updated. If the two disagree, emit an anomaly and follow the
-    # visible heading rather than silently assigning all events to Stream B.
-    heading=t[:5000]
-    sm=re.search(r'поток\s*([АAБB])(?=\W|$)', heading, re.I)
-    stream_text=('A' if sm and sm.group(1).upper() in ('А','A') else
-                 'B' if sm and sm.group(1).upper() in ('Б','B') else None)
-    if stream_text and stream_url and stream_text != stream_url:
-        print(f"PARSER_ANOMALY stream_header_filename_mismatch header={stream_text} filename={stream_url} url={url}",file=sys.stderr)
-    stream=stream_text or stream_url or hinted_stream
-
-    kind=kind_url
-    if not kind:
-        if re.search(r'лечебное дело|занятий семинарского типа', t, re.I):
-            kind='practice'
-        elif re.search(r'лекц', t, re.I):
-            kind='lecture'
-        else:
-            kind=hinted_kind
-
-    if course and kind and (stream or int(course)==6):
-        return str(course),stream,kind
+    document_kind = kind_hint(heading)
+    if document_kind in ('kug', 'week-calendar'):
+        return None
+    course = course_hint(heading) or hinted_course or course_hint(url)
+    stream = stream_hint(heading) or hinted_stream or stream_hint(url)
+    kind = document_kind or hinted_kind or kind_hint(url)
+    if not kind and faculty == '31.05.01':
+        kind = 'practice'
+    if course and kind in ('lecture', 'practice') and (stream or int(course) == 6):
+        return str(course), stream or '', kind
     return None
 
 
-KUG_FALLBACK_SOURCES={
-    '1':'https://education.almazovcentre.ru/wp-content/uploads/2026/09/kug_lechebnoe-delo_1-kurs.pdf',
-    '2':'https://education.almazovcentre.ru/wp-content/uploads/2026/09/kug_lechebnoe-delo_2-kurs.pdf',
-    '3':'https://education.almazovcentre.ru/wp-content/uploads/2026/09/kug_lechebnoe-delo_3-kurs.pdf',
-    '4':'https://education.almazovcentre.ru/wp-content/uploads/2026/09/kug_lechebnoe-delo_4-kurs.pdf',
-    '5':'https://education.almazovcentre.ru/wp-content/uploads/2026/09/kug_lechebnoe-delo_5-kurs.pdf',
-    '6':'https://education.almazovcentre.ru/wp-content/uploads/2026/09/kug_lechebnoe-delo_6-kurs.pdf',
-}
-KUG_PERIOD_RE=re.compile(r'(\d{2}\.\d{2}\.\d{4})\s*-\s*(\d{2}\.\d{2}\.\d{4})\s+(Промежуточная\s+аттестация|Государственная\s+итоговая\s+аттестация)',re.I)
-SEMESTER_RE=re.compile(r'(\d{1,2})\s+семестр',re.I)
+def build_assessment_index(sess, links=None):
+    # Share candidate resolution with the calendar sync. A broken/old URL does
+    # not get picked when a validated document for the same course is linked.
+    from sync_kug_and_calendar import resolve_kug
+    links = read_document_links(sess) if links is None else links
+    periods, sources = [], []
+    for course in range(1, 7):
+        link, data, verified_periods, text = resolve_kug(sess, links, '31.05.01', course)
+        parsed = [{
+            'course': str(course),
+            'kind': 'gia' if 'государственная итоговая аттестация' in period['label'].casefold() else 'assessment',
+            'label': period['label'], 'start': period['from'], 'end': period['to'],
+            'semester': period.get('semester'), 'sourceUrl': link.url,
+        } for period in verified_periods if period['kind'] == 'assessment']
+        sources.append({'course':str(course), 'title':link.title, 'url':link.url, 'periods':len(parsed),
+                        **source_provenance(data, text, link.url)})
+        periods.extend(parsed)
+        print(f'OK KUG {course}: {len(parsed)} attestation periods from {link.url}')
+    return periods, sources
 
-def parse_kug_periods(doc_bytes, course, url):
-    """Extract date ranges explicitly labelled as attestation from the official KUG PDF.
 
-    KUG is the calendar educational schedule: it gives attestation periods, not
-    individual exam subjects/times. Exact exam appointments, when published,
-    remain a separate source layer.
-    """
-    doc=fitz.open(stream=doc_bytes,filetype='pdf')
-    text='\n'.join(page.get_text('text') for page in doc)
-    text=norm(text)
-    periods=[]
-    # Preserve the semester nearest to each attestation statement.
-    for m in KUG_PERIOD_RE.finditer(text):
-        before=text[max(0,m.start()-220):m.start()]
-        semesters=list(SEMESTER_RE.finditer(before))
-        semester=int(semesters[-1].group(1)) if semesters else None
-        kind='assessment' if 'Промежуточ' in m.group(3) else 'gia'
-        d1=datetime.datetime.strptime(m.group(1),'%d.%m.%Y').date()
-        d2=datetime.datetime.strptime(m.group(2),'%d.%m.%Y').date()
-        periods.append({
-            'course':str(course),'kind':kind,'label':'Промежуточная аттестация' if kind=='assessment' else 'Государственная итоговая аттестация',
-            'start':d1.isoformat(),'end':d2.isoformat(),'semester':semester,'sourceUrl':url,
-        })
-    # Deduplicate in case the PDF text extraction repeats a table fragment.
-    out=[]; seen=set()
-    for x in periods:
-        key=(x['course'],x['kind'],x['start'],x['end'],x.get('semester'))
-        if key not in seen: seen.add(key); out.append(x)
-    return out
+def discover_sources(sess, links=None):
+    links = read_document_links(sess) if links is None else links
+    return [link for link in links if link.kind not in ('kug', 'week-calendar')
+            and link.program in (None, '31.05.01')]
 
-def discover_kug_sources(sess):
-    found=[]
-    try:
-        r=sess.get(PAGE,timeout=(15,45)); r.raise_for_status()
-        soup=BeautifulSoup(r.text,'html.parser')
-        for a in soup.find_all('a',href=True):
-            href=urljoin(PAGE,a['href'])
-            if not href.lower().split('?')[0].endswith('.pdf'): continue
-            txt=norm(a.get_text(' ',strip=True)); low=(txt+' '+href).lower()
-            if 'куг' not in low and 'календар' not in low: continue
-            if 'лечебное дело' not in low and 'lechebnoe' not in low: continue
-            m=re.search(r'([1-6])\s*курс',low)
-            if not m: m=re.search(r'_([1-6])-?kurs',low)
-            if m: found.append((m.group(1),href,txt))
-    except Exception as e:
-        print(f'KUG DISCOVERY WARNING: {type(e).__name__}: {e}',file=sys.stderr)
-    # Prefer the current 2026-2027 KUG when the official page exposes an
-    # archive alongside the current document. Do not let dictionary insertion
-    # order silently select an older academic year.
-    def kug_rank(item):
-        c,url,title=item
-        text=(str(url)+' '+str(title)).lower()
-        current=1 if ('2026' in text or '26-27' in text or '26_27' in text) else 0
-        archive=1 if ('2025' in text or '25-26' in text or '25_26' in text) else 0
-        return (current, -archive)
-    selected={}
-    for item in sorted(found,key=kug_rank,reverse=True):
-        selected.setdefault(item[0],(item[1],item[2]))
-    for c,url in KUG_FALLBACK_SOURCES.items():
-        selected.setdefault(c,(url,Path(url).name))
-    return [(c,url,title) for c,(url,title) in sorted(selected.items(),key=lambda x:int(x[0]))]
 
-def build_assessment_index(sess):
-    periods=[]; sources=[]; failures=[]
-    for course,url,title in discover_kug_sources(sess):
-        try:
-            data=fetch_pdf(sess,url)
-            parsed=parse_kug_periods(data,int(course),url)
-            preview=source_preview_text(data,'pdf')
-            provenance=source_provenance(data,preview,url)
-            sources.append({'course':course,'title':title or Path(url).name,'url':url,'periods':len(parsed),**provenance})
-            periods.extend(parsed)
-            print(f'OK KUG {course}: {len(parsed)} attestation periods from {url}')
-        except Exception as e:
-            failures.append(f'{course} {url}: {e}')
-            print(f'KUG SOURCE FAILED: {failures[-1]}',file=sys.stderr)
-    if failures:
-        raise RuntimeError('KUG SYNC FAILED: '+str(len(failures))+' source(s) failed:\n'+'\n'.join(failures))
-    required=set(KUG_FALLBACK_SOURCES)
-    seen={str(x.get('course')) for x in sources}
-    missing=sorted(required-seen,key=int)
-    if missing:
-        raise RuntimeError('KUG SYNC FAILED: source manifest missing course(s): '+', '.join(missing))
-    return periods,sources
-
-def discover_sources(sess):
-    """Discover schedule documents by semantic hints, never by extension.
-
-    The official page currently exposes links whose visible name says `.xlsx`
-    while the actual URL serves a PDF export.  We therefore accept common
-    document/table extensions *and* upload URLs, then sniff the response bytes.
-    """
-    found=[]
-    try:
-        r=sess.get(PAGE,timeout=(15,45)); r.raise_for_status()
-        soup=BeautifulSoup(r.text,'html.parser')
-        for a in soup.find_all('a',href=True):
-            href=urljoin(PAGE,a['href'])
-            txt=norm(a.get_text(' ',strip=True)); low=(txt+' '+href).lower()
-            # Debt-liquidation notices are not the regular course schedule. A
-            # zero-event document must never be accepted as a practice source.
-            if any(token in low for token in ('ликвидац', 'задолженн', 'likvidacziya', 'zadolzhenn')):
-                continue
-            if any(x in low for x in ('педиатрия','клиническая психология','куг','календар','индивидуаль','зач.кн')): continue
-            if not re.search(r'(?:[1-6]k|[1-6]\s*курс)',low,re.I): continue
-            # Schedule documents may be PDF, XLSX, XLS, ODS, DOCX, HTML, CSV,
-            # or have no meaningful extension at all. The payload is sniffed later.
-            if not any(x in low for x in ('распис','лекц','семинар','занят','_ld','lechebnoe','/uploads/')):
-                continue
-            found.append((None,None,None,href,txt))
-    except Exception as e:
-        print(f'DISCOVERY WARNING: {type(e).__name__}: {e}',file=sys.stderr)
-    return found
-
-def fetch_source(sess,url):
-    r=sess.get(url,timeout=(20,90)); r.raise_for_status()
+def fetch_source(sess,url,*,timeout=(20,90)):
+    if not official_url(url):
+        raise ValueError('Source is outside the official education site')
+    r=sess.get(url,timeout=timeout); r.raise_for_status()
+    if not official_url(getattr(r, 'url', None) or url):
+        raise ValueError('Source redirected outside the official education site')
     data=r.content
     if len(data)>35*1024*1024:
         raise RuntimeError(f'source too large: {len(data)} bytes')
@@ -1909,7 +1750,7 @@ def fetch_source(sess,url):
     if fmt in {'binary',''}:
         raise RuntimeError(f'unknown document format (content-type={r.headers.get("content-type")}, bytes={len(data)})')
     # Retain public input bytes as CI diagnostics, keyed by content hash.
-    import os, hashlib
+    import os
     if os.environ.get('OFFICIAL_SOURCE_ARCHIVE'):
         archive=Path(os.environ['OFFICIAL_SOURCE_ARCHIVE'])
         archive.mkdir(parents=True,exist_ok=True)
@@ -1917,8 +1758,8 @@ def fetch_source(sess,url):
         (archive/f'{digest}.{fmt}').write_bytes(data)
     return data,fmt,r.headers.get('content-type','')
 
-def fetch_pdf(sess,url):
-    data,fmt,ct=fetch_source(sess,url)
+def fetch_pdf(sess,url,*,timeout=(20,90)):
+    data,fmt,ct=fetch_source(sess,url,timeout=timeout)
     if fmt!='pdf':
         raise RuntimeError(f'not a PDF (detected={fmt}, content-type={ct}, bytes={len(data)})')
     return data
@@ -1961,56 +1802,54 @@ def source_preview_text(data,fmt):
             raise RuntimeError(f'image OCR preview unavailable: {exc}') from exc
     return ''
 
-def classify_source(data,fmt,url,title,hinted_course=None,hinted_stream=None,hinted_kind=None):
-    text=source_preview_text(data,fmt)
-    meta=classify_pdf(text,url,hinted_course,hinted_stream,hinted_kind)
-    if meta:return meta
-    # A future table export may omit the exact phrase used by the PDF parser;
-    # recover semantic metadata from the link/title and the document body.
-    low=(text+' '+url+' '+title).lower()
-    m=re.search(r'(?<!\d)([1-6])\s*(?:курс|k)(?!\d)',low)
-    course=m.group(1) if m else hinted_course
-    if not course:
-        m=re.search(r'(?<!\d)([1-6])k(?:[_-]|\.)',url,re.I)
-        course=m.group(1) if m else None
-    sm=re.search(r'поток\s*([аaбb])',low,re.I) or re.search(r'[_-]([ab])(?:[_\-.]|$)',url,re.I)
-    stream=('A' if sm and sm.group(1).upper() in ('A','А') else 'B' if sm else (hinted_stream or ''))
-    kind=hinted_kind
-    if not kind:
-        kind='practice' if re.search(r'семинар|практи|занятий\s+семинар',low,re.I) or '_ld' in url.lower() else 'lecture' if re.search(r'лекц',low,re.I) else None
-    if course and kind and (stream or int(course)==6): return str(course),stream,kind
-    return None
+def classify_source(data,fmt,url,title,hinted_course=None,hinted_stream=None,hinted_kind=None,*,preview=None):
+    text = source_preview_text(data, fmt) if preview is None else preview
+    return classify_pdf(text, url, hinted_course or course_hint(title),
+                        hinted_stream or stream_hint(title), hinted_kind or kind_hint(title))
 
-def source_manifest(sess):
-    discovered=discover_sources(sess)
-    candidates=[]
-    for _,_,_,url,title in discovered:
+
+def source_manifest(sess, links=None):
+    candidates, seen, hashes = [], set(), set()
+    present_roles = set()
+    other_years = set()
+    for link in discover_sources(sess, links):
+        if link.url in seen:
+            continue
+        seen.add(link.url)
         try:
-            data,fmt,_=fetch_source(sess,url)
-            meta=classify_source(data,fmt,url,title)
-            if meta: candidates.append((*meta,url,norm(title),data,fmt))
-        except Exception as e:
-            print(f'DISCOVERY SOURCE WARNING {url}: {e}',file=sys.stderr)
-    def role(url,kind):
-        if kind=='practice': return 'practice'
-        return 'lecture-first-week' if '1-nedelya' in url.lower() else 'lecture-semester'
-    have_roles={(c,st,role(url,k)) for c,st,k,url,*_ in candidates}
-    for c,st,k,url in FALLBACK_SOURCES:
-        r=role(url,k)
-        if (c,st,r) in have_roles: continue
-        candidates.append((c,st,k,url,Path(url.split('?')[0]).name,None,None))
-        have_roles.add((c,st,r))
-    out=[]; seen=set()
-    for item in candidates:
-        url=item[3]
-        if url in seen: continue
-        seen.add(url); out.append(item)
-    required_roles={(str(c),str(st),role(url,k)) for c,st,k,url in FALLBACK_SOURCES}
-    present_roles={(str(c),str(st or ''),role(url,k)) for c,st,k,url,*_ in out}
-    missing_roles=sorted(required_roles-present_roles)
-    if missing_roles:
-        raise RuntimeError('SOURCE MANIFEST INCOMPLETE: '+', '.join(f'{c}/{st or "NONE"}/{r}' for c,st,r in missing_roles))
-    return out
+            data, fmt, _ = fetch_source(sess, link.url)
+            preview = source_preview_text(data, fmt)
+            year = academic_year_from_text(preview)
+            if year != SUPPORTED_ACADEMIC_YEAR:
+                if year:
+                    other_years.add(year)
+                print(f'DISCOVERY DOCUMENT_YEAR_SKIPPED year={year} url={link.url}', file=sys.stderr)
+                continue
+            # The current release maps week numbers only against the autumn
+            # calendar. A spring sheet may start from week 1 again.
+            if (semester_hint(document_heading(preview)) or link.semester) == 'spring':
+                print(f'DISCOVERY SPRING_CALENDAR_REQUIRED url={link.url}', file=sys.stderr)
+                continue
+            meta = classify_source(data,fmt,link.url,link.title,link.course,link.stream,link.kind,preview=preview)
+            if not meta:
+                continue
+            course, stream, kind = meta
+            role = 'practice' if kind == 'practice' else 'lecture-' + lecture_period(link.title, link.url)
+            key = (course, stream, role)
+            digest = (key, hashlib.sha256(data).hexdigest())
+            if digest in hashes:
+                continue
+            hashes.add(digest)
+            present_roles.add(key)
+            candidates.append((*meta, link.url, link.title, data, fmt))
+        except Exception as error:
+            print(f'DISCOVERY SOURCE WARNING {link.url}: {error}',file=sys.stderr)
+    missing = sorted(mandatory_schedule_roles() - present_roles)
+    if missing:
+        detail = ', '.join(f'{c}/{st or "NONE"}/{r}' for c,st,r in missing)
+        raise RuntimeError(f'SOURCE MANIFEST INCOMPLETE {SUPPORTED_ACADEMIC_YEAR}: {detail}; other document years={sorted(other_years)}')
+    return candidates
+
 
 def parse_source(item,sess):
     # Manifest rows are now `(course, stream, kind, url, title, bytes, fmt)`.
@@ -2021,7 +1860,7 @@ def parse_source(item,sess):
     else:
         fmt=fmt or sniff_format(data,'',url)
     actual=classify_source(data,fmt,url,title,int(c),stream or None,kind)
-    if not actual or actual[0]!=str(c) or (stream and actual[1]!=stream):
+    if not actual or actual[0]!=str(c) or actual[1]!=stream or actual[2]!=kind:
         raise RuntimeError(f'classification mismatch: expected {c}/{stream}/{kind}, got {actual}; detected format={fmt}')
     events=parse_source_bytes(data,fmt,int(c),stream,kind,url,sys.modules[__name__])
     # Text-list importers return a legacy week structure; flatten it.
@@ -2138,18 +1977,25 @@ def apply_verified_schedule_overrides(courses):
     return applied
 
 def main():
-    sess=session(); manifest=source_manifest(sess)
+    sess=session(); links=read_document_links(sess); manifest=source_manifest(sess, links)
     if not manifest: raise RuntimeError('SYNC FAILED: no official PDF sources discovered or available')
-    assessment_periods,kug_sources=build_assessment_index(sess)
+    assessment_periods,kug_sources=build_assessment_index(sess, links)
     assessment_courses={str(x.get('course')) for x in assessment_periods}
     missing_assessment=[c for c in map(str,range(1,7)) if c not in assessment_courses]
     if missing_assessment:
         raise RuntimeError('KUG validation failed: no attestation period parsed for course(s): '+', '.join(missing_assessment))
     courses={str(c):{'specialty':'31.05.01','groups':[],'streams':({'A':[],'B':[]} if c<6 else {'':[]}), 'sources':[],'events':[],'streamLabels':{'A':'Поток А','B':'Поток Б'} if c<6 else {}} for c in range(1,7)}
+    required_roles=mandatory_schedule_roles()
+    parsed_roles=set()
     failures=[]
     for item in manifest:
         try:
             c,st,k,url,title,events,provenance=parse_source(item,sess)
+            role = 'practice' if k == 'practice' else 'lecture-' + lecture_period(title, url)
+            if not events:
+                print(f'SOURCE EMPTY {c}/{st}/{role}: {url}',file=sys.stderr)
+                continue
+            parsed_roles.add((c,st,role))
             # Apply authoritative week date ranges only to weekly matrix rows. A matrix
             # column/index is not a weekday, so no date is ever generated from it.
             week_path=Path('data/academic-weeks-2026-2027.json')
@@ -2214,6 +2060,9 @@ def main():
             failures.append(f'{item[0]}/{item[1]}/{item[2]} {item[3]}: {e}')
             print('SOURCE FAILED: '+failures[-1],file=sys.stderr)
     if failures: raise RuntimeError('SYNC FAILED: '+str(len(failures))+' source(s) failed:\n'+'\n'.join(failures))
+    missing_roles=sorted(required_roles-parsed_roles)
+    if missing_roles:
+        raise RuntimeError('SYNC FAILED: no valid events for '+', '.join(f'{c}/{st or "NONE"}/{role}' for c,st,role in missing_roles))
     # Normalize long blocks into the two standard consecutive Almazov pairs
     # before any validation/publication.  The previous implementation had the
     # splitter defined but never invoked for the official live pipeline, so

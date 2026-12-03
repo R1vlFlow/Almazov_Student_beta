@@ -61,6 +61,9 @@ def sniff_format(data: bytes, content_type: str = "", name: str = "") -> str:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 names = set(z.namelist())
+                if {'mimetype', 'content.xml'} <= names and z.getinfo('mimetype').file_size < 128:
+                    if z.read('mimetype').strip() == b'application/vnd.oasis.opendocument.spreadsheet':
+                        return 'ods'
                 if "[Content_Types].xml" in names:
                     if any(n.startswith("xl/") for n in names): return "xlsx"
                     if any(n.startswith("word/") for n in names): return "docx"
@@ -75,7 +78,7 @@ def sniff_format(data: bytes, content_type: str = "", name: str = "") -> str:
         return "xls"
     if b.startswith(b"{\\rtf") or "rtf" in low or name_low.endswith(".rtf"):
         return "rtf"
-    if b.lstrip().startswith(b"<!doctype html") or b.lstrip().startswith(b"<html") or "html" in low:
+    if b.lstrip().lower().startswith((b"<!doctype html", b"<html", b"<table")) or "html" in low:
         return "html"
     if "csv" in low or name_low.endswith(".csv"):
         return "csv"
@@ -97,15 +100,22 @@ def _times(text: str):
     return out
 
 
+def parse_week_spec(spec: str) -> list[int]:
+    """Read complete week numbers and ranges within the academic year."""
+    weeks = set()
+    for match in re.finditer(r"\d+(?:\s*[-–—]\s*\d+)?", spec):
+        pieces = re.split(r"\s*[-–—]\s*", match.group())
+        if any(len(piece) > 2 for piece in pieces):
+            continue
+        start, end = int(pieces[0]), int(pieces[-1])
+        if 1 <= start <= end <= 52:
+            weeks.update(range(start, end + 1))
+    return sorted(weeks)
+
+
 def _week_numbers(text: str):
-    nums=[]
-    for m in WEEK_SPEC_RE.finditer(str(text or "")):
-        spec=m.group(1)
-        for a,b in re.findall(r"(\d+)\s*[-–—]\s*(\d+)", spec):
-            nums.extend(range(int(a), int(b)+1))
-        rest=re.sub(r"\d+\s*[-–—]\s*\d+", "", spec)
-        nums.extend(int(x) for x in re.findall(r"\d+", rest))
-    return sorted(set(n for n in nums if 1 <= n <= 52))
+    return sorted({week for match in WEEK_SPEC_RE.finditer(str(text or ""))
+                   for week in parse_week_spec(match.group(1))})
 
 
 def _group_cols(rows, course):

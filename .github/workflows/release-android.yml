@@ -68,7 +68,19 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
       - name: Synchronize all official schedules and enforce the production gate
+        id: official-sync
         run: npm run sync:official
+      - name: Preserve timetable review diagnostics
+        if: always() && (steps.official-sync.outcome == 'success' || steps.official-sync.outcome == 'failure')
+        uses: actions/upload-artifact@v4
+        with:
+          name: schedule-review-${{ github.run_id }}
+          path: |
+            reports/schedule-publication-audit.json
+            reports/assessment-publication-audit.json
+            reports/production-release-audit.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Run full release QA and build the minified web app
         run: npm run qa
         env:
@@ -82,6 +94,7 @@ jobs:
             npx cap add android
             npx cap sync android
           fi
+          node scripts/configure-android-notifications.mjs
       - name: Read Android release metadata
         run: |
           python3 - <<'PY'

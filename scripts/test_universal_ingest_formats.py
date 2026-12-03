@@ -6,6 +6,8 @@ import universal_schedule_ingest as u
 
 assert u.sniff_format(b'%PDF-1.7\n...', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'fake.xlsx') == 'pdf'
 assert u.sniff_format(b'{\\rtf1\\ansi test}', 'application/rtf', 'x.txt') == 'rtf'
+assert u.parse_week_spec('2–4, 7, 8; 2026; 54; 9–8') == [2, 3, 4, 7, 8]
+assert u.parse_week_spec('1–52') == list(range(1, 53))
 
 rows=[
     ['Расписание занятий', '', '', ''],
