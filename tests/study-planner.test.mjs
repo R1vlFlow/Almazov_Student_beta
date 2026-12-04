@@ -45,14 +45,14 @@ test('preparation merges only explicit double parts and never mutates schedule e
  assert.equal(result.length,2);assert.equal(result[0].endAt,'2026-11-27T09:25:00Z');assert.equal(events[0].endAt,'2026-11-27T07:35:00Z');
 });
 test('tomorrow meme requires a loaded timetable with no classes; tasks and personal plans remain available',async()=>{
- const context={profile,date:'2026-11-27',timeZone:'Europe/Moscow',events:[],tasks:[task()],status:'live'};
- const {lessons:empty,tasks}=preparationMarkup(context);
- assert.match(empty,/tomorrow-hamster\.webp/);assert.match(empty,/Алмазик <em>отдыхает/);assert.match(tasks,/Подготовиться/);assert.match(tasks,/data-task-edit="t"/);
- for(const status of ['loading','error','unavailable','cache','partial'])assert.doesNotMatch(preparationMarkup({...context,status}).lessons,/tomorrow-hamster/);
- assert.doesNotMatch(preparationMarkup({...context,events:[calendar()]}).lessons,/tomorrow-hamster/);
- const personal=preparationMarkup({...context,events:[calendar({kind:'personal',title:'Личный план'})]}).lessons;
+ const context={profile,date:'2026-11-27',timeZone:'Europe/Moscow',events:[],tasks:[task()],materials:[],status:'live'};
+ const empty=preparationMarkup(context).html;
+ assert.match(empty,/tomorrow-hamster\.webp/);assert.match(empty,/Алмазик <em>отдыхает/);assert.match(empty,/Подготовиться/);assert.match(empty,/data-task-edit="t"/);
+ for(const status of ['loading','error','unavailable','cache','partial'])assert.doesNotMatch(preparationMarkup({...context,status}).html,/tomorrow-hamster/);
+ assert.doesNotMatch(preparationMarkup({...context,events:[calendar()]}).html,/tomorrow-hamster/);
+ const personal=preparationMarkup({...context,events:[calendar({kind:'personal',title:'Личный план'})]}).html;
  assert.match(personal,/tomorrow-hamster/);assert.match(personal,/Личный план/);
- assert.match(preparationMarkup({...context,events:[calendar({status:'cancelled'})]}).lessons,/tomorrow-hamster/);
+ assert.match(preparationMarkup({...context,events:[calendar({status:'cancelled'})]}).html,/tomorrow-hamster/);
  const image=await readFile(new URL('../dist/assets/tomorrow-hamster.webp',import.meta.url));assert.equal(image.toString('ascii',8,12),'WEBP');assert.ok(image.length<160000);
 });
 test('detailed diff ignores IDs, source URL and row ordering while respecting duplicate counts',()=>{
@@ -116,8 +116,7 @@ test('large history bounds stored details and discloses full change count',()=>{
 });
 test('rendered preparation and change history escape student/source strings and avoid unsafe links',()=>{
  const bad='<img src=x onerror=alert(1)>';
- const preparation=preparationMarkup({profile,date:'2026-11-27',timeZone:'Europe/Moscow',events:[calendar({title:bad,subject:bad,location:bad,type:'lecture',lessonNumber:10})],tasks:[task({subject:bad,text:bad})],status:'live'});
- const view=Object.values(preparation).join('');
+ const view=preparationMarkup({profile,date:'2026-11-27',timeZone:'Europe/Moscow',events:[calendar({title:bad,subject:bad,location:bad,type:'lecture',lessonNumber:10})],tasks:[task({subject:bad,text:bad})],materials:[{id:'m',subject:bad,title:bad,url:'javascript:alert(1)'}],status:'live'}).html;
  assert.ok(!view.includes('<img'));assert.ok(!view.includes('javascript:'));assert.ok(!view.includes('ПЗ №10'));
  assert.ok(!preparationChecklistMarkup([{id:bad,text:bad,done:false}]).includes('<img'));
  const row=scheduleRows(snapshot([event({subject:bad,sourceUrl:'javascript:alert(1)'})]))[0];

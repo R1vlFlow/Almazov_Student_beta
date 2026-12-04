@@ -31,6 +31,7 @@ test('profile uses original filled Phosphor SVGs, not the old stroked handcrafte
 });
 test('preparation description has no repeated inline book links while materials remain reachable',()=>{
  const event={id:'e',kind:'schedule',subject:'Латинский язык',title:'Латинский язык',startAt:'2026-11-27T06:00:00Z',endAt:'2026-11-27T07:35:00Z',type:'practice',readOnly:true,timeZone:'Europe/Moscow'};
- const view=preparationMarkup({profile:{program:'31.05.01',course:1,group:'123'},date:'2026-11-27',timeZone:'Europe/Moscow',events:[event],tasks:[],status:'live'}).lessons;
- assert.ok(!view.includes('учебник'));assert.ok(!view.includes('class="planner-materials"'));assert.ok(view.includes('data-action="planner-materials"'));assert.ok(view.includes('>Материалы</button>'));
+ const books=[1,2].map(n=>({id:String(n),subject:'Латинский язык',title:'Латинский язык — учебник',url:'https://example.org/'+n,fileMaterial:false}));
+ const view=preparationMarkup({profile:{program:'31.05.01',course:1,group:'123'},date:'2026-11-27',timeZone:'Europe/Moscow',events:[event],tasks:[],materials:books,status:'live'}).html;
+ assert.ok(!view.includes('учебник'));assert.ok(!view.includes('class="planner-materials"'));assert.ok(view.includes('data-action="planner-materials"'));assert.ok(view.includes('Материалы предмета'));
 });

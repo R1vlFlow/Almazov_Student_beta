@@ -101,31 +101,14 @@ function renderProfilePalette(){
  const preview=$('avatarPreview');preview.style.setProperty('--avatar-draft-background',appearanceBackground(color,profileAccentStyleDraft,profileGradientDraft));preview.style.color=profileAccentStyleDraft==='gradient'?gradientForeground(profileGradientDraft):luminance(color)>.42?'#172033':'#ffffff';
 }
 function currentPreparationItems(){return (readPersonalization().preparationItems??[]).filter(item=>item.date===addDays(todayISO(STUDY_TIME_ZONE),1)&&taskMatchesProfile(item,state.profile));}
-function renderPreparationChecklist(){
- const items=currentPreparationItems();
- $('preparationList').innerHTML=preparationChecklistMarkup(items);
- renderPreparationProgress(items);
-}
-function renderPreparationProgress(items:ReturnType<typeof currentPreparationItems>){
- $('preparationProgress').textContent=items.length?`Собрано ${items.filter(x=>x.done).length} из ${items.length}`:'';
-}
+function renderPreparationChecklist(){const items=currentPreparationItems();$('preparationList').innerHTML=preparationChecklistMarkup(items);$('preparationProgress').textContent=`Собрано ${items.filter(x=>x.done).length} из ${items.length}`;}
 function renderTomorrow(){
- renderChangeIndicators();
- preparationDate=addDays(todayISO(STUDY_TIME_ZONE),1);
+ renderChangeIndicators();preparationDate=addDays(todayISO(STUDY_TIME_ZONE),1);
  $('preparationContext').textContent=`${longDateRu(preparationDate)} · группа ${state.profile.group} · МСК`;
- const result=preparationMarkup({profile:state.profile,date:preparationDate,timeZone:state.timezone,
-   events:state.status==='loading'?[]:getPreparedEvents(state.homePersonal),tasks:readTasks(),status:state.status,
-   changeBadge:event=>lessonChangeBadge(event,currentLessonChanges)});
- $('preparationContextNotice').innerHTML=result.notice;
- if(lastPreparationOverview!==result.overview){
-   $('preparationContent').innerHTML=result.overview;
-   lastPreparationOverview=result.overview;
- }
- $('preparationLessons').innerHTML=result.lessons;
- $('preparationTasks').innerHTML=result.tasks;
- renderPreparationChecklist();
+ const result=preparationMarkup({profile:state.profile,date:preparationDate,timeZone:state.timezone,events:state.status==='loading'?[]:getPreparedEvents(state.homePersonal),tasks:readTasks(),materials:getResourceItems(),status:state.status,changeBadge:event=>lessonChangeBadge(event,currentLessonChanges)});
+ $('preparationSummary').textContent=result.summary;$('preparationContent').innerHTML=result.html;renderPreparationChecklist();renderChangeIndicators();
+
 }
-let lastPreparationOverview='';
 function refreshTaskViews(){state.tasks=readTasks();renderChangeIndicators();if(state.page==='homework')renderTasks();if(state.page==='tomorrow')renderTomorrow();if(state.page==='home')renderHome();if(state.page==='schedule')renderSchedule();}
 function editTask(id:string){const task=readTasks().find(t=>t.id===id);if(!task){toast('Задание не найдено','error');return;}openTask(task.subject,task.due??'',task);}
 
@@ -282,7 +265,7 @@ function nav(page:string){
   $('pageTitle').textContent={home:'Главная',tomorrow:'Подготовиться к завтра',schedule:'Расписание',homework:'Задачи',resources:'Материалы',addresses:'Адреса',faculties:'Факультеты',faq:'FAQ',support:'Поддержка',settings:'Настройки',profilePage:'Профиль'}[page]??'Almazov';
   document.body.classList.remove('menu-open');
   if(document.documentElement.dataset.viewportLayout&&document.documentElement.dataset.viewportLayout!=='single')$('main').scrollTo({top:0,behavior:'instant'});else window.scrollTo({top:0,behavior:'instant'});
-  if(page==='faculties')renderFaculties();if(page==='schedule')renderSchedule();if(page==='homework')renderTasks();if(page==='faq')renderFaq(state.faqQuery);if(page==='home'){renderHome();void refreshHomePersonal();}if(page==='tomorrow'){renderTomorrow();void refreshHomePersonal();}if(page==='resources'){renderResources();void refreshUploadedMaterials();}if(page==='addresses')renderAddresses();if(page==='settings')renderSettings();if(page==='profilePage')renderProfilePage();if(openKug){($('resourcesKug') as HTMLDetailsElement).open=true;renderKug();$('resourcesKug').scrollIntoView({block:'start'});}refreshControls();
+  if(page==='faculties')renderFaculties();if(page==='schedule')renderSchedule();if(page==='homework')renderTasks();if(page==='faq')renderFaq(state.faqQuery);if(page==='home'){renderHome();void refreshHomePersonal();}if(page==='tomorrow'){renderTomorrow();void refreshHomePersonal();void refreshUploadedMaterials();}if(page==='resources'){renderResources();void refreshUploadedMaterials();}if(page==='addresses')renderAddresses();if(page==='settings')renderSettings();if(page==='profilePage')renderProfilePage();if(openKug){($('resourcesKug') as HTMLDetailsElement).open=true;renderKug();$('resourcesKug').scrollIntoView({block:'start'});}refreshControls();
 }
 function renderShell(){document.querySelectorAll<HTMLElement>('[data-ui-icon]').forEach(node=>{if(!node.querySelector('svg'))node.innerHTML=icon(node.dataset.uiIcon??'profile');});state.personalization=readPersonalization();$('profileName').setAttribute('translate',state.personalization.displayName?'no':'yes');$('profileName').textContent=state.personalization.displayName||'Мой профиль';$('profileMeta').textContent='Имя, фото и оформление';applyAppearance();document.querySelectorAll<HTMLElement>('.avatar:not(#avatarPreview)').forEach(a=>{a.innerHTML=state.personalization.avatarDataUrl?'':avatarIcon(normalizeAvatarPreset(state.personalization.avatarPreset));a.style.backgroundImage=state.personalization.avatarDataUrl?`url("${state.personalization.avatarDataUrl}")`:'';a.style.backgroundSize='cover';a.style.backgroundPosition='center';});$('syncLabel').textContent=translateText(state.message);$('statusDot').className=`${state.status==='live'?'ok':state.status==='cache'?'cache':state.status==='loading'?'loading':'bad'}`;}
 function calendarPersonal(e:PersonalEvent):CalendarEvent{return{id:e.id,kind:'personal',title:e.title,description:e.description??'',category:e.category,status:e.status,startAt:e.startAt,endAt:e.endAt,timeZone:e.timeZone,allDay:e.allDay,location:e.location??'',meetingUrl:e.meetingUrl,attendees:e.attendees,recurrence:e.recurrence,seriesId:e.seriesId,readOnly:false};}
@@ -359,7 +342,6 @@ async function loadAssessments(){
   if(state.page==='schedule')renderSchedule();
 }
 
-let lastScheduleDayLinks='';
 let calendarPrinting=false;
 let scheduleTaskCounts=new Map<string,number>();
 function renderSchedule(){
@@ -391,32 +373,16 @@ function renderSchedule(){
   document.getElementById('officialSourceNotice')?.remove();
   if(notices.length){const notice=document.createElement('aside');notice.id='officialSourceNotice';notice.className='practice-source-note';notice.setAttribute('role','note');notice.innerHTML=`<div><b>В источнике есть пересечение занятий</b><p>${esc(notices[0]!.sourceNotice??'')}</p><a href="${esc(notices[0]!.sourceUrl??sourceFor(state.profile.program,state.profile.course))}" target="_blank" rel="noopener noreferrer">Проверить официальный PDF ↗</a></div>`;$('page-schedule').prepend(notice);}
 
-  $('weekLabel').textContent=state.view==='day'&&state.scheduleMode!=='kug'?longDateRu(range.from):state.scheduleMode==='kug'?`${formatDateRu(monthStart(state.focusDate))} — ${formatDateRu(monthEnd(state.focusDate))}`:state.view==='month'?`${formatDateRu(monthStart(state.focusDate))} — ${formatDateRu(monthEnd(state.focusDate))}`:`${formatDateRu(range.from)} — ${formatDateRu(range.to)}`;
+  $('weekLabel').textContent=state.scheduleMode==='kug'?`${formatDateRu(monthStart(state.focusDate))} — ${formatDateRu(monthEnd(state.focusDate))}`:state.view==='month'?`${formatDateRu(monthStart(state.focusDate))} — ${formatDateRu(monthEnd(state.focusDate))}`:`${formatDateRu(range.from)} — ${formatDateRu(range.to)}`;
   $('mobilePeriodLabel').textContent=$('weekLabel').textContent;
-  $('weekSubLabel').textContent=`${PROGRAMS.find(p=>p.code===state.profile.program)?.shortTitle??''} · ${state.profile.course} курс · МСК`;
-  const strip=$('weekStrip');
-  strip.style.setProperty('--visible-days',String(range.dates.length));
-  strip.hidden=state.scheduleMode==='kug'||state.view==='month'||state.view==='day';
-  const modeNote=document.getElementById('calendarModeNote');if(modeNote)modeNote.textContent=state.scheduleMode==='regular'?'Показываются обычные занятия и личные события.':state.scheduleMode==='kug'?'Сетка дней отмечена периодами учебного года: обучение, практика, аттестация и каникулы.':'Обычные занятия совмещены с цветными отметками периодов КУГ.';
-  document.querySelectorAll<HTMLElement>('[data-view],[data-schedule-mode]').forEach(button=>{
-    const selected=(button.dataset.view??button.dataset.scheduleMode)===(button.dataset.view?state.view:state.scheduleMode);
-    button.classList.toggle('active',selected);
-    button.setAttribute('aria-pressed',String(selected));
-  });
+  $('weekSubLabel').textContent=`${PROGRAMS.find(p=>p.code===state.profile.program)?.shortTitle??''} · ${state.profile.course} курс${state.profile.group?` · группа ${state.profile.group}`:''} · МСК`;
+  $('scheduleCount').textContent=state.scheduleMode==='kug'?`${activeKugPeriods().filter(p=>p.start<=range.to&&p.end>=range.from).length} периодов КУГ`:`${events.length} событий${weeklyBlocks.length?` · ${weeklyBlocks.length} по неделям`:''}`;
+  const strip=$('weekStrip');strip.hidden=state.scheduleMode==='kug';
+  document.querySelectorAll<HTMLElement>('[data-schedule-mode]').forEach(b=>b.classList.toggle('active',b.dataset.scheduleMode===state.scheduleMode));const modeNote=document.getElementById('calendarModeNote');if(modeNote)modeNote.textContent=state.scheduleMode==='regular'?'Показываются обычные занятия и личные события.':state.scheduleMode==='kug'?'Сетка дней отмечена периодами учебного года: обучение, практика, аттестация и каникулы.':'Обычные занятия совмещены с цветными отметками периодов КУГ.';
+  document.querySelectorAll<HTMLElement>('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===state.view));
   const dates=range.dates.length?range.dates:weekDates(startOfWeek(state.focusDate));
   const today=todayISO(STUDY_TIME_ZONE);
-  const regular=state.scheduleMode==='regular';
-  document.querySelector('#page-schedule [data-action="schedule-today"]')?.setAttribute('aria-pressed',String(regular&&state.view==='day'&&state.focusDate===today));
-  document.querySelector('#page-schedule [data-action="schedule-week"]')?.setAttribute('aria-pressed',String(regular&&state.view==='week'&&range.from===mondayOf(today)));
-  const dayLinks=strip.hidden?'':dates.map(date=>{
-    const session=sessionDates.has(date);
-    return `<button class="day-pill ${date===today?'is-today':''} ${session?'has-session':''}" data-jump-date="${date}" ${date===today?'aria-current="date"':''} aria-label="${esc(longDateRu(date))}${session?' · '+translateText('Сессия'):''}">
-      <span>${weekdayLabel(date)}</span><b>${date.slice(8,10)}</b>${session?'<em class="day-session-label">Сессия</em>':(starts.get(date)?`<em>${starts.get(date)}</em>`:'')}</button>`;
-  }).join('');
-  if(lastScheduleDayLinks!==dayLinks){
-    strip.innerHTML=dayLinks;
-    lastScheduleDayLinks=dayLinks;
-  }
+  $('weekStrip').innerHTML=dates.slice(0,31).map(d=>`<button class="day-pill ${d===today?'is-today':''} ${sessionDates.has(d)?'has-session':''}" data-jump-date="${d}"><span>${weekdayLabel(d)}</span><b>${d.slice(8,10)}</b><em>${sessionDates.has(d)?'Сессия':starts.get(d)??0}</em></button>`).join('');
   const mobile=!calendarPrinting&&document.documentElement.dataset.compactLayout==='true';
   const calendar=$(mobile?'mobileSchedule':'desktopSchedule');
   const inactive=$(mobile?'desktopSchedule':'mobileSchedule');
@@ -494,9 +460,9 @@ function renderCardSchedule(byDay:Map<string,CalendarEvent[]>,dates:string[],ses
   return `<div class="schedule-card-grid ${columns===1?'single-day':''}" style="--schedule-days:${columns}">${dates.map(date=>{
     const departures=departuresOnDate(currentLessonChanges,date);
     const dayEvents=byDay.get(date)??[];
-    const label=sessionDates.has(date)?'Сессия':date===today?'Сегодня':'';
+    const labels=sessionDates.has(date)?'Сессия':dayEvents.length===1?'1 занятие':`${dayEvents.length} событий`;
     return `<section class="schedule-day-card ${sessionDates.has(date)?'has-session':''} ${date===today?'today':''}" data-drop-date="${date}">
-      <header class="schedule-day-head"><div><h3>${esc(longDateRu(date))}</h3>${label?`<small>${label}</small>`:''}</div><button class="schedule-day-add" type="button" data-action="new-event" data-jump-date="${date}" aria-label="Создать событие ${esc(longDateRu(date))}">＋</button></header>
+      <header class="schedule-day-head"><div><span>${weekdayLabel(date)}${date===today?' · Сегодня':''}</span><h3>${esc(longDateRu(date))}</h3><small>${labels}</small></div><button class="schedule-day-add" type="button" data-action="new-event" data-jump-date="${date}" aria-label="Создать событие ${esc(longDateRu(date))}">＋</button></header>
       ${kugTags(date)?`<div class="schedule-day-kug">${kugTags(date)}</div>`:''}
       <div class="schedule-event-stack">${dayEvents.map(e=>{
         if(e.assessment)return assessmentCardMarkup(e);
@@ -504,11 +470,11 @@ function renderCardSchedule(byDay:Map<string,CalendarEvent[]>,dates:string[],ses
         const time=e.allDay?'Весь день':startDate<date?(endDate===date?`Продолжается · до ${calendarEventTime(e,state.timezone,'end')}`:'Продолжается'):endDate>date?`${calendarEventTime(e,state.timezone)} · продолжается`:`${calendarEventTime(e,state.timezone)}–${calendarEventTime(e,state.timezone,'end')}`;
         const status=e.status??'planned',personal=e.kind==='personal';
         return `<article class="calendar-event schedule-event-card ${personal?'personal':'official'} status-${status}" data-event-id="${esc(e.id)}" data-event-kind="${e.kind}" ${personal?'draggable="true"':''} style="${subjectAppearance(e)}">
-          <div class="schedule-event-head"><span class="event-time">${esc(time)}</span>${status==='planned'?'':`<span class="status-badge">${esc(STATUS_LABEL[status])}</span>`}</div>
+          <div class="schedule-event-head"><span class="event-time">${esc(time)}</span><span class="status-badge">${esc(STATUS_LABEL[status])}</span></div>
           ${lessonChangeBadge(e,currentLessonChanges)}<button type="button" class="schedule-event-open" data-public-text="${e.kind==='schedule'?'text':'false'}" data-open-event="${esc(e.id)}" aria-label="Открыть ${esc(title)}"><span class="schedule-event-title">${eventHalfMarkup(e,true)}<strong><span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(title)}</span></strong>${taskBadge(title)}</span>${lessonTopicMarkup(e)}<span class="lesson-card-facts">${lessonTypeMarkup(e)}${lessonPlaceMarkup(e.location,e.kind==='schedule')}</span>${e.kind==='schedule'&&e.teacher?`<span class="schedule-event-meta"><span translate="no">${esc(e.teacher)}</span></span>`:''}</button>
           <div class="schedule-event-actions">${e.kind==='schedule'?`<button type="button" class="event-homework-link" data-homework-from-event="${esc(e.id)}">＋ Записать ДЗ</button>`:''}${personal?`<button class="duration-adjust" type="button" data-duration-adjust="-15" aria-label="Сократить длительность на 15 минут">−15 мин</button><button class="duration-adjust" type="button" data-duration-adjust="15" aria-label="Увеличить длительность на 15 минут">＋15 мин</button>`:''}</div>
         </article>`;
-      }).join('')||(departures.length||sessionDates.has(date)?'':`<div class="schedule-day-empty">Свободный день</div>`)}${departures.map(departureMarkup).join('')}</div>
+      }).join('')||(departures.length||sessionDates.has(date)?'':`<div class="schedule-day-empty"><span>Свободный день</span><button type="button" data-action="new-event" data-jump-date="${date}">＋ Добавить событие</button></div>`)}${departures.map(departureMarkup).join('')}</div>
     </section>`;
   }).join('')}</div>`;
 }
@@ -532,7 +498,7 @@ function renderMobile(byDay:Map<string,CalendarEvent[]>,dates:string[],sessionDa
     const dayEvents=byDay.get(d)??[];
     const departures=departuresOnDate(currentLessonChanges,d);
     const tags=kugTags(d);
-    return `<section class="mobile-day ${sessionDates.has(d)?'has-session':''} ${d===today?'today':''}" data-drop-date="${d}"><header><h3>${longDateRu(d)}</h3>${sessionDates.has(d)||d===today?`<b>${sessionDates.has(d)?'Сессия':'Сегодня'}</b>`:''}</header>${tags?`<div class="kug-mobile-day-tags">${tags}</div>`:''}<div class="mobile-event-list">${dayEvents.map(e=>{if(e.assessment)return assessmentCardMarkup(e);const st=e.allDay?'Весь день':calendarEventDate(e,state.timezone)===d?calendarEventTime(e,state.timezone):'00:00';const en=e.allDay?'':calendarEventDate(e,state.timezone,'end')===d?calendarEventTime(e,state.timezone,'end'):'24:00';const title=e.title??(('subject' in e)?e.subject:'');return `<div class="mobile-event-wrap"><button class="mobile-event ${e.kind==='personal'?'personal':'official'}" data-open-event="${esc(e.id)}" style="${subjectAppearance(e)}"><span class="mobile-event-head"><span class="mobile-event-time">${e.allDay?'Весь день':`${st}–${en}`}</span><span class="mobile-lesson-kind lesson-kind-pill lesson-kind-${e.kind==='personal'?'personal':e.type||'other'}">${icon(e.type==='lecture'?'books':e.type==='practice'?'medicine':e.type==='lab'?'flask':'calendar')}${e.kind==='personal'?'Личное':e.type==='practice'?'ПЗ':e.type==='lecture'?'Лекция':e.type==='lab'?'Лабораторная':e.type==='assessment'?'Контроль':'Занятие'}</span></span><span class="mobile-event-title">${eventHalfMarkup(e,true)}<strong><span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(String(title))}</span></strong>${taskBadge(String(title))}</span>${lessonTopicMarkup(e)}${lessonPlaceMarkup(e.location,e.kind==='schedule')}${e.status&&e.status!=='planned'?`<span class="status-badge">${esc(STATUS_LABEL[e.status])}</span>`:''}</button>${lessonChangeBadge(e,currentLessonChanges)}${e.kind==='schedule'?`<button type="button" class="mobile-homework-link" data-homework-from-event="${esc(e.id)}">＋ Записать ДЗ</button>`:''}</div>`;}).join('')||(departures.length||sessionDates.has(d)?'':'<div class="day-empty">Свободный день</div>')}${departures.map(departureMarkup).join('')}</div></section>`;
+    return `<section class="mobile-day ${sessionDates.has(d)?'has-session':''} ${d===today?'today':''}" data-drop-date="${d}"><header><div><span>${weekdayLabel(d)}</span><h3>${longDateRu(d)}</h3></div><b>${sessionDates.has(d)?'Сессия':dayEvents.length}</b></header>${tags?`<div class="kug-mobile-day-tags">${tags}</div>`:''}<div class="mobile-event-list">${dayEvents.map(e=>{if(e.assessment)return assessmentCardMarkup(e);const st=e.allDay?'Весь день':calendarEventDate(e,state.timezone)===d?calendarEventTime(e,state.timezone):'00:00';const en=e.allDay?'':calendarEventDate(e,state.timezone,'end')===d?calendarEventTime(e,state.timezone,'end'):'24:00';const title=e.title??(('subject' in e)?e.subject:'');return `<div class="mobile-event-wrap"><button class="mobile-event ${e.kind==='personal'?'personal':'official'}" data-open-event="${esc(e.id)}" style="${subjectAppearance(e)}"><span class="mobile-lesson-kind lesson-kind-pill lesson-kind-${e.kind==='personal'?'personal':e.type||'other'}">${icon(e.type==='lecture'?'books':e.type==='practice'?'medicine':e.type==='lab'?'flask':'calendar')}${e.kind==='personal'?'Личное':e.type==='practice'?'ПЗ':e.type==='lecture'?'Лекция':e.type==='lab'?'Лабораторная':e.type==='assessment'?'Контроль':'Занятие'}</span><span class="mobile-event-time">${e.allDay?'Весь день':`${st}–${en}`}</span><span class="mobile-event-title">${eventHalfMarkup(e,true)}<strong><span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(String(title))}</span></strong>${taskBadge(String(title))}</span>${lessonTopicMarkup(e)}${lessonPlaceMarkup(e.location,e.kind==='schedule')}</button>${lessonChangeBadge(e,currentLessonChanges)}${e.kind==='schedule'?`<button type="button" class="mobile-homework-link" data-homework-from-event="${esc(e.id)}">＋ Записать ДЗ</button>`:''}</div>`;}).join('')||(departures.length||sessionDates.has(d)?'':'<div class="day-empty">Свободный день</div>')}${departures.map(departureMarkup).join('')}</div></section>`;
   }).join('')}</div>`;
 }
 function renderMonth(byDay:Map<string,CalendarEvent[]>,dates:string[],sessionDates:Set<string>){
@@ -600,7 +566,7 @@ function resourceCategoryLabel(category:PersonalMaterial['category']){return ({l
 interface ResourceView {id:string;title:string;subject:string;category:PersonalMaterial['category'];description:string;url:string;tags:string[];helpfulness?:number;type:string;official:boolean;fileMaterial:boolean;fileName?:string;size?:number;createdAt?:string;library?:boolean}
 function resourceTypeFromName(name:string,url=''){const n=(name||url).toLowerCase().split(/[?#]/)[0]??'';if(/\.pdf$/.test(n))return 'pdf';if(/\.docx?$/.test(n))return 'docx';if(/\.xlsx?$/.test(n))return 'xlsx';if(/\.pptx?$/.test(n))return 'pptx';if(/\.zip$/.test(n))return 'zip';if(/\.(?:jpg|jpeg|png)$/.test(n))return 'image';return 'link';}
 function resourceTypeLabel(type:string){return ({pdf:'PDF',docx:'DOCX',xlsx:'XLSX',pptx:'PPTX',zip:'ZIP',image:'JPG / PNG',link:'Веб-ссылка'} as Record<string,string>)[type]??type.toUpperCase();}
-async function refreshUploadedMaterials(){try{state.fileMaterials=await listFileMaterials(materialScope(state.profile.program,state.profile.course,state.profile.group));if(navigator.storage?.persist)void navigator.storage.persist().catch(()=>false);}catch(error){state.fileMaterials=[];console.warn('IndexedDB materials unavailable',error);}if(state.page==='resources')renderResources();}
+async function refreshUploadedMaterials(){try{state.fileMaterials=await listFileMaterials(materialScope(state.profile.program,state.profile.course,state.profile.group));if(navigator.storage?.persist)void navigator.storage.persist().catch(()=>false);}catch(error){state.fileMaterials=[];console.warn('IndexedDB materials unavailable',error);}if(state.page==='resources')renderResources();if(state.page==='tomorrow')renderTomorrow();}
 function subjectChoices(){return Array.from(new Set([...state.official.map(e=>e.subject),...readTasks().map(t=>t.subject),...state.personalization.materials.map(m=>m.subject),...state.fileMaterials.map(m=>m.subject),...PROGRAMS.flatMap(p=>p.scheduleCourses.map(c=>`${p.shortTitle} · ${c} курс`))].filter(Boolean))).sort((a,b)=>a.localeCompare(b,'ru'));}
 function getResourceItems():ResourceView[]{
  const library=String(state.profile.course)==='1'?firstCourseLibrary:[];
@@ -625,42 +591,6 @@ const resourceDisclosure=new Map<string,boolean>((()=>{try{const value=JSON.pars
 function resourceSubjectKey(subject:string){return JSON.stringify([state.profile.program,state.profile.course,state.profile.group,subjectColorKey(subject)]);}
 function saveResourceDisclosures(){try{sessionStorage.setItem(resourceDisclosureKey,JSON.stringify([...resourceDisclosure].slice(-300)));}catch{}}
 function setResourceSubjectsOpen(open:boolean){for(const item of getResourceItems())resourceDisclosure.set(resourceSubjectKey(item.subject),open);document.querySelectorAll<HTMLDetailsElement>('#resourceList details[data-resource-subject-key]').forEach(node=>{node.open=open;});saveResourceDisclosures();}
-function resourceCardMarkup(item:ResourceView):string {
- const publicText=item.library?'text':'false';
- const favorite=materialFavorites.has(item.id);
- const tags=item.library?item.tags.filter(tag=>tag!=='1 курс'&&(item.category!=='book'||tag!=='Учебник')):item.tags;
- const description=item.library
-   ?item.description.replace(/^(?:Учебник|Методичка|Атлас|Задачник) из студенческой подборки первого курса\.\s*/u,'')
-   :item.description;
- const subjectColor=state.personalization.subjectColors[subjectColorKey(item.subject)]||'var(--accent)';
- const fileActions=item.fileMaterial
-   ?`<button class="btn small primary" data-material-download="${esc(item.id)}">Скачать ↓</button>
-     <button class="btn small" data-material-open="${esc(item.id)}">Открыть ↗</button>`
-   :`<a class="btn small primary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${item.library?'Открыть в Drive ↗':'Открыть ↗'}</a>
-     ${!item.library&&item.type==='pdf'?`<a class="btn small" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" download>Скачать</a>`:''}`;
-
- return `<article class="resource-card card ${item.fileMaterial?'uploaded-resource':''}" data-public-text="${publicText}" style="--resource-subject-color:${subjectColor}">
-   <div class="resource-icon ${item.type==='pdf'?'pdf':item.fileMaterial?'file':'link'}" aria-hidden="true">${icon(item.library?'books':item.type==='link'?'arrow':'paperclip')}</div>
-   <div class="resource-main">
-     <h3><span translate="no" data-public-text="${publicText}" data-private-text="${!item.library}">${esc(item.title)}</span></h3>
-     <div class="resource-card-tags">
-       <span class="resource-category">${resourceCategoryLabel(item.category)}</span>
-       <span class="resource-type">${esc(resourceTypeLabel(item.type))}</span>
-       <span class="resource-origin">${item.library?'Библиотека 1 курса':item.fileMaterial?'Файл на устройстве':'Моя ссылка'}</span>
-       ${tags.map(tag=>`<span class="resource-tag"><span translate="no" data-public-text="${publicText}" data-private-text="${!item.library}">${esc(tag)}</span></span>`).join('')}
-       ${item.helpfulness?`<span class="resource-rating">★ ${item.helpfulness}/5</span>`:''}
-     </div>
-     ${description?`<p><span translate="no" data-public-text="${publicText}" data-private-text="${!item.library}">${esc(description)}</span></p>`:''}
-     ${item.fileName?`<small>${esc(item.fileName)} · ${formatBytes(item.size??0)}</small>`:''}
-   </div>
-   <div class="resource-card-actions">
-     ${fileActions}
-     <button class="btn small" data-material-favorite="${esc(item.id)}" aria-pressed="${favorite}"
-       aria-label="${esc((favorite?'Убрать из избранного: ':'В избранное: ')+item.title)}">${favorite?'★ В избранном':'☆ В избранное'}</button>
-     ${!item.library?`<button class="btn small danger" data-material-delete="${esc(item.id)}">Удалить</button>`:''}
-   </div>
- </article>`;
-}
 function renderResources(){
  const guide=document.getElementById('resourceFirstYearGuide');if(guide){guide.innerHTML=guideIntroMarkup(state.profile.course);guide.hidden=state.profile.course!==1;}
 
@@ -684,7 +614,7 @@ function renderResources(){
  $('resourceResultCount').textContent=`Показано ${visible.length} из ${filtered.length}`;$('resourceDisclosureTools').hidden=groups.size===0;
  const loading=firstCourse&&libraryStatus==='loading';const failed=firstCourse&&libraryStatus==='error';
  const message=loading?'<p class="form-note" role="status">Загружаем библиотеку…</p>':failed?'<div class="card library-notice" role="status">Библиотека не загрузилась. Ваши материалы доступны. <button class="btn small" data-library-retry>Повторить</button></div>':'';
- $('resourceList').innerHTML=message+(visible.length?Array.from(groups.entries()).map(([subject,rows])=>`<details class="resource-subject-group" data-resource-subject-key="${esc(resourceSubjectKey(subject))}" ${(resourceDisclosure.get(resourceSubjectKey(subject))??true)?'open':''}><summary><span class="resource-folder-heading"><h2><span translate="no" data-public-text="subject">${esc(subject)}</span></h2></span><span class="resource-folder-count" aria-label="Материалов: ${rows.length}">${rows.length}</span><span class="resource-folder-chevron" aria-hidden="true">⌄</span></summary><div class="resource-card-grid">${rows.map(resourceCardMarkup).join('')}</div></details>`).join(''):loading||failed?'':`<div class="empty-state card"><div class="empty-icon" aria-hidden="true">${icon('books')}</div><h3>Материалы не найдены</h3><p>Измените фильтры или добавьте свой материал.</p><button class="btn" data-action="new-material">＋ Добавить ссылку</button></div>`)+(filtered.length>visible.length?'<div class="library-more"><button class="btn" data-library-more>Показать ещё 24</button></div>':'');
+ $('resourceList').innerHTML=message+(visible.length?Array.from(groups.entries()).map(([subject,rows])=>`<details class="resource-subject-group" data-resource-subject-key="${esc(resourceSubjectKey(subject))}" ${(resourceDisclosure.get(resourceSubjectKey(subject))??true)?'open':''}><summary><span class="resource-folder-heading"><span class="eyebrow">Предмет</span><h2><span translate="no" data-public-text="subject">${esc(subject)}</span></h2></span><span class="resource-folder-count" aria-label="Материалов: ${rows.length}">${rows.length}</span><span class="resource-folder-chevron" aria-hidden="true">⌄</span></summary><div class="resource-card-grid">${rows.map(item=>`<article class="resource-card card ${item.fileMaterial?'uploaded-resource':''}" data-public-text="${item.library?'text':'false'}" style="--resource-subject-color:${state.personalization.subjectColors[subjectColorKey(item.subject)]||'var(--accent)'}"><div class="resource-icon ${item.type==='pdf'?'pdf':item.fileMaterial?'file':'link'}" aria-hidden="true">${icon(item.library?'books':item.type==='link'?'arrow':'paperclip')}</div><div class="resource-main"><div class="resource-card-tags"><span class="resource-category">${resourceCategoryLabel(item.category)}</span><span class="resource-type">${esc(resourceTypeLabel(item.type))}</span><span class="resource-origin">${item.library?'Библиотека 1 курса':item.fileMaterial?'Файл на устройстве':'Моя ссылка'}</span>${item.tags.map(tag=>`<span class="resource-tag"><span translate="no" data-public-text="${item.library?'text':'false'}" data-private-text="${!item.library}">${esc(tag)}</span></span>`).join('')}${item.helpfulness?`<span class="resource-rating">★ ${item.helpfulness}/5</span>`:''}</div><h3><span translate="no" data-public-text="${item.library?'text':'false'}" data-private-text="${!item.library}">${esc(item.title)}</span></h3><p><span translate="${(item.description)?'no':'yes'}" data-public-text="${item.library?'text':'false'}" data-private-text="${!item.library&&!!item.description}">${esc(item.description||'Описание не добавлено.')}</span></p>${item.fileName?`<small>${esc(item.fileName)} · ${formatBytes(item.size??0)}</small>`:''}</div><div class="resource-card-actions">${item.fileMaterial?`<button class="btn small primary" data-material-download="${esc(item.id)}">Скачать ↓</button><button class="btn small" data-material-open="${esc(item.id)}">Открыть ↗</button>`:`<a class="btn small primary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${item.library?'Открыть в Drive ↗':'Открыть ↗'}</a>${!item.library&&item.type==='pdf'?`<a class="btn small" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" download>Скачать</a>`:''}`}<button class="btn small" data-material-favorite="${esc(item.id)}" aria-pressed="${materialFavorites.has(item.id)}" aria-label="${esc((materialFavorites.has(item.id)?'Убрать из избранного: ':'В избранное: ')+item.title)}">${materialFavorites.has(item.id)?'★ В избранном':'☆ В избранное'}</button>${!item.library?`<button class="btn small danger" data-material-delete="${esc(item.id)}">Удалить</button>`:''}</div></article>`).join('')}</div></details>`).join(''):loading||failed?'':`<div class="empty-state card"><div class="empty-icon" aria-hidden="true">${icon('books')}</div><h3>Материалы не найдены</h3><p>Измените фильтры или добавьте свой материал.</p><button class="btn" data-action="new-material">＋ Добавить ссылку</button></div>`)+(filtered.length>visible.length?'<div class="library-more"><button class="btn" data-library-more>Показать ещё 24</button></div>':'');
  refreshControls();
 }
 function formatBytes(bytes:number){if(bytes<1024)return `${bytes} Б`;if(bytes<1024*1024)return `${(bytes/1024).toFixed(0)} КБ`;return `${(bytes/(1024*1024)).toFixed(1)} МБ`;}
@@ -949,7 +879,7 @@ function bind(){
  window.addEventListener('app:language-change',()=>{render();});
  window.addEventListener('app:public-language-ready',()=>{render();if(state.page==='addresses')renderAddresses();});
  $('preparationForm').addEventListener('submit',event=>{event.preventDefault();const input=$('preparationText') as HTMLInputElement,text=input.value.trim();if(!text)return;try{const current=readPersonalization();state.personalization=updatePersonalization({preparationItems:[...(current.preparationItems??[]),{id:crypto.randomUUID(),...state.profile,date:addDays(todayISO(STUDY_TIME_ZONE),1),text,done:false,createdAt:new Date().toISOString()}]});input.value='';$('preparationNotice').textContent='Добавлено в список на завтра';renderPreparationChecklist();input.focus();}catch(error){$('preparationNotice').textContent=error instanceof Error?error.message:'Не удалось сохранить список.';}});
- document.addEventListener('change',event=>{const input=event.target;if(!(input instanceof HTMLInputElement)||!input.dataset.preparationCheck)return;try{const current=readPersonalization();state.personalization=updatePersonalization({preparationItems:(current.preparationItems??[]).map(x=>x.id===input.dataset.preparationCheck?{...x,done:input.checked}:x)});input.closest('li')?.classList.toggle('done',input.checked);renderPreparationProgress(currentPreparationItems());}catch(error){input.checked=!input.checked;$('preparationNotice').textContent=error instanceof Error?error.message:'Не удалось сохранить список.';}});
+ document.addEventListener('change',event=>{const input=event.target;if(!(input instanceof HTMLInputElement)||!input.dataset.preparationCheck)return;try{const current=readPersonalization();state.personalization=updatePersonalization({preparationItems:(current.preparationItems??[]).map(x=>x.id===input.dataset.preparationCheck?{...x,done:input.checked}:x)});renderPreparationChecklist();}catch(error){input.checked=!input.checked;$('preparationNotice').textContent=error instanceof Error?error.message:'Не удалось сохранить список.';}});
  $('taskScopeFilter').addEventListener('change',event=>{taskScope=(event.target as HTMLSelectElement).value;renderTasks();});
  $('taskDueFilter').addEventListener('change',event=>{taskDueScope=(event.target as HTMLSelectElement).value;renderTasks();});
  document.addEventListener('toggle',e=>{const target=e.target;if(!(target instanceof HTMLDetailsElement)||!target.isConnected)return;if(target.dataset.resourceSubjectKey){resourceDisclosure.set(target.dataset.resourceSubjectKey,target.open);saveResourceDisclosures();return;}if(target.id==='resourcesKug'){if(target.open)renderKug();return;}if(!target.open)return;if(target.id==='topicLibrary')void renderTopicLibrary();else if(target.hasAttribute('data-topic-plan'))topicLibraryModule?.populateTopicPlan(target);},true);

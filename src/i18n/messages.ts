@@ -1,17 +1,5 @@
 /** English interface copy. Official documents and personal entries are never translated. */
 export const EN_MESSAGES:Readonly<Record<string,string>> = {
-  "Расписание может быть неполным.": "The schedule may be incomplete.",
-  "Маршрут ↗": "Directions ↗",
-  "Например, халат": "For example, lab coat",
-  "Нет заданий к завтрашним занятиям.": "No assignments for tomorrow’s classes.",
-  "К списку вещей ↓": "Jump to checklist ↓",
-  "Текущий период": "Current period",
-  "Год в названии: 2019.": "Year in the title: 2019.",
-  "Год в названии: 2022. Доступ к файлу требует повторной проверки.": "Year in the title: 2022. File access needs to be checked again.",
-  "Год в названии: 2024. Тема и порядок занятий могут отличаться от текущего плана.": "Year in the title: 2024. Topics and class order may differ from the current syllabus.",
-  "Доступ к файлу требует повторной проверки.": "File access needs to be checked again.",
-  "Тема и порядок занятий могут отличаться от текущего плана.": "Topics and class order may differ from the current syllabus.",
-  "В расписании ↗": "Open schedule ↗",
   "Вид и фильтры расписания": "Schedule view and filters",
   "Фильтры включены": "Filters active",
   "Расписание на сайте ИМО ↗": "Schedule on the institute website ↗",
