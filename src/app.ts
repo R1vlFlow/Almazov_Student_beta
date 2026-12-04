@@ -342,6 +342,7 @@ async function loadAssessments(){
   if(state.page==='schedule')renderSchedule();
 }
 
+let lastScheduleDayLinks='';
 let calendarPrinting=false;
 let scheduleTaskCounts=new Map<string,number>();
 function renderSchedule(){
@@ -359,7 +360,7 @@ function renderSchedule(){
   // Empty state is rendered dynamically, so its absence on first render is normal.
   document.getElementById('emptyState')?.remove();
   const allEvents=state.status==='loading'?[]:getDisplayEvents();const range=state.scheduleMode==='kug'&&state.view==='month'?monthRangeDates():rangeDates();
-  const {visible:events,byDay,starts}=indexCalendarPeriod(allEvents,range.dates,state.timezone);state.events=events;
+  const {visible:events,byDay}=indexCalendarPeriod(allEvents,range.dates,state.timezone);state.events=events;
   const sessionDates=new Set(events.flatMap(e=>e.assessment?[e.assessment.date]:[]));
   const nextAssessment=$('nextAssessment');
   const sessionHtml=nextAssessmentMarkup(allEvents,range.from,range.to,todayISO(STUDY_TIME_ZONE));
@@ -373,16 +374,39 @@ function renderSchedule(){
   document.getElementById('officialSourceNotice')?.remove();
   if(notices.length){const notice=document.createElement('aside');notice.id='officialSourceNotice';notice.className='practice-source-note';notice.setAttribute('role','note');notice.innerHTML=`<div><b>В источнике есть пересечение занятий</b><p>${esc(notices[0]!.sourceNotice??'')}</p><a href="${esc(notices[0]!.sourceUrl??sourceFor(state.profile.program,state.profile.course))}" target="_blank" rel="noopener noreferrer">Проверить официальный PDF ↗</a></div>`;$('page-schedule').prepend(notice);}
 
-  $('weekLabel').textContent=state.scheduleMode==='kug'?`${formatDateRu(monthStart(state.focusDate))} — ${formatDateRu(monthEnd(state.focusDate))}`:state.view==='month'?`${formatDateRu(monthStart(state.focusDate))} — ${formatDateRu(monthEnd(state.focusDate))}`:`${formatDateRu(range.from)} — ${formatDateRu(range.to)}`;
+  const month=state.view==='month'||state.scheduleMode==='kug';
+  const rangeLabel=month?`${formatDateRu(monthStart(state.focusDate))} — ${formatDateRu(monthEnd(state.focusDate))}`:
+    range.from===range.to?longDateRu(range.from):`${formatDateRu(range.from)} — ${formatDateRu(range.to)}`;
+  $('weekLabel').textContent=rangeLabel;
   $('mobilePeriodLabel').textContent=$('weekLabel').textContent;
-  $('weekSubLabel').textContent=`${PROGRAMS.find(p=>p.code===state.profile.program)?.shortTitle??''} · ${state.profile.course} курс${state.profile.group?` · группа ${state.profile.group}`:''} · МСК`;
-  $('scheduleCount').textContent=state.scheduleMode==='kug'?`${activeKugPeriods().filter(p=>p.start<=range.to&&p.end>=range.from).length} периодов КУГ`:`${events.length} событий${weeklyBlocks.length?` · ${weeklyBlocks.length} по неделям`:''}`;
-  const strip=$('weekStrip');strip.hidden=state.scheduleMode==='kug';
-  document.querySelectorAll<HTMLElement>('[data-schedule-mode]').forEach(b=>b.classList.toggle('active',b.dataset.scheduleMode===state.scheduleMode));const modeNote=document.getElementById('calendarModeNote');if(modeNote)modeNote.textContent=state.scheduleMode==='regular'?'Показываются обычные занятия и личные события.':state.scheduleMode==='kug'?'Сетка дней отмечена периодами учебного года: обучение, практика, аттестация и каникулы.':'Обычные занятия совмещены с цветными отметками периодов КУГ.';
-  document.querySelectorAll<HTMLElement>('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===state.view));
+  $('weekSubLabel').textContent=`${PROGRAMS.find(p=>p.code===state.profile.program)?.shortTitle??''} · ${state.profile.course} курс · МСК`;
+  const strip=$('weekStrip');
+  strip.hidden=state.scheduleMode==='kug'||state.view==='month'||state.view==='day';
+  const modeNote=$('calendarModeNote');
+  modeNote.textContent=state.scheduleMode==='regular'?'Показываются обычные занятия и личные события.':
+    state.scheduleMode==='kug'?'Сетка дней отмечена периодами учебного года: обучение, практика, аттестация и каникулы.':
+    'Обычные занятия совмещены с цветными отметками периодов КУГ.';
+  document.querySelectorAll<HTMLElement>('[data-view],[data-schedule-mode]').forEach(button=>{
+    const selected=button.dataset.view?button.dataset.view===state.view:button.dataset.scheduleMode===state.scheduleMode;
+    button.classList.toggle('active',selected);
+    button.setAttribute('aria-pressed',String(selected));
+  });
   const dates=range.dates.length?range.dates:weekDates(startOfWeek(state.focusDate));
   const today=todayISO(STUDY_TIME_ZONE);
-  $('weekStrip').innerHTML=dates.slice(0,31).map(d=>`<button class="day-pill ${d===today?'is-today':''} ${sessionDates.has(d)?'has-session':''}" data-jump-date="${d}"><span>${weekdayLabel(d)}</span><b>${d.slice(8,10)}</b><em>${sessionDates.has(d)?'Сессия':starts.get(d)??0}</em></button>`).join('');
+  $('scheduleToday').setAttribute('aria-pressed',String(state.scheduleMode==='regular'&&state.view==='day'&&state.focusDate===today));
+  $('scheduleWeek').setAttribute('aria-pressed',String(state.scheduleMode==='regular'&&state.view==='week'&&range.from===mondayOf(today)));
+  strip.style.setProperty('--visible-days',String(dates.length));
+  const dayLinks=strip.hidden?'':dates.map(date=>{
+    const session=sessionDates.has(date);
+    return `<button class="day-pill ${date===today?'is-today':''} ${session?'has-session':''}" data-jump-date="${date}"
+      ${date===today?'aria-current="date"':''} aria-label="${esc(longDateRu(date))}${session?' · '+translateText('Сессия'):''}">
+      <span>${weekdayLabel(date)}</span><b>${date.slice(8,10)}</b>${session?'<em aria-hidden="true">Сессия</em>':''}
+    </button>`;
+  }).join('');
+  if(dayLinks!==lastScheduleDayLinks){
+    strip.innerHTML=dayLinks;
+    lastScheduleDayLinks=dayLinks;
+  }
   const mobile=!calendarPrinting&&document.documentElement.dataset.compactLayout==='true';
   const calendar=$(mobile?'mobileSchedule':'desktopSchedule');
   const inactive=$(mobile?'desktopSchedule':'mobileSchedule');
@@ -401,18 +425,23 @@ function renderSchedule(){
      const importNote=state.scheduleMode==='kug'||!canImportPracticeSchedule()||!state.importedPracticeCount?'':`<aside class="practice-source-note ${state.importedPracticeCount?'has-import':'needs-import'}"><div><b>${state.importedPracticeCount?`${importsPracticeSchedule()?'Импортировано ПЗ':'Импорт сохранён, показано официальное расписание'}: ${state.importedPracticeCount}`:'ПЗ для этой группы ещё не импортированы'}</b><small>Лекции берутся с официального сайта. Ваши ПЗ заменяют официальные только в совпадающее время. Файл группы ${esc(state.profile.group||'не выбрана')} хранится на этом устройстве.</small></div><button class="btn small" data-action="toggle-practice-import">${importsPracticeSchedule()?'Использовать официальное':'Включить свой импорт'}</button><button class="btn small" data-action="import-practices">${state.importedPracticeCount?'Обновить ПЗ':'Загрузить файл ПЗ'}</button></aside>`;
     calendar.innerHTML=importNote+weekBlocksHtml+html;
   }
-  $('dataHealthTitle').textContent=state.status==='live'?'Источник актуален':state.status==='cache'?'Локальный snapshot':state.status==='loading'?'Загрузка…':state.status==='partial'?'Частичные данные':state.status==='error'||state.status==='unavailable'?'Источник недоступен':'Источник доступен';
-  const selectedCoverage=state.coverage?.streams?.[streamForGroup(state.profile.program,state.profile.group)??'']?.groups?.[state.profile.group]??state.coverage?.groups?.[state.profile.group];
-  const missingKinds=selectedCoverage?.missingKinds?.length?` Не хватает: ${selectedCoverage.missingKinds.join(', ')}.`:'';
-  const groupCoverage=selectedCoverage?.status==='partial'?` Для группы ${state.profile.group} данные частичные.${missingKinds}`:'';
-  $('dataHealthText').textContent=`${translateText(state.message)}${groupCoverage}`;
   const stream=streamForGroup(state.profile.program,state.profile.group);
+  const selectedCoverage=state.coverage?.streams?.[stream??'']?.groups?.[state.profile.group]??state.coverage?.groups?.[state.profile.group];
+  const groupCoverage=selectedCoverage?.status==='partial'?`Для группы ${state.profile.group} данные частичные.`:'';
+  const sourceStatus=state.status==='cache'?'Показано сохранённое расписание.':
+    state.status==='loading'?'Загрузка…':state.status==='live'?groupCoverage:[state.message,groupCoverage].filter(Boolean).join(' ');
+  $('dataHealthText').textContent=sourceStatus;
   const viewedSources=new Set([...events,...weeklyBlocks].map(event=>event.sourceUrl));
   const groupDocuments=currentScheduleDocuments.filter(document=>!document.stream||document.stream===stream||viewedSources.has(document.url));
   const viewedDocuments=groupDocuments.filter(document=>viewedSources.has(document.url));
-  $('scheduleVerifiedDocuments').innerHTML=(viewedDocuments.length?viewedDocuments:groupDocuments).map(document=>
+  const documents=viewedDocuments.length?viewedDocuments:groupDocuments;
+  const checkedMarkup=(checkedAt:string)=>`<span>Сверено с ИМО</span> · <time datetime="${esc(checkedAt)}">${esc(formatInstant(checkedAt,STUDY_TIME_ZONE))}</time> <span>МСК</span>`;
+  const firstChecked=documents[0]?.checkedAt;
+  const sharedCheck=firstChecked&&documents.every(document=>Math.floor(Date.parse(document.checkedAt)/60000)===Math.floor(Date.parse(firstChecked)/60000));
+  $('scheduleSourceChecked').innerHTML=sharedCheck?checkedMarkup(firstChecked):'';
+  $('scheduleVerifiedDocuments').innerHTML=documents.map(document=>
     `<li><a href="${esc(document.url)}" target="_blank" rel="noopener noreferrer">${esc(document.title)} ↗</a>
-    <small><span>Сверено с ИМО</span> · <time datetime="${esc(document.checkedAt)}">${esc(formatInstant(document.checkedAt,STUDY_TIME_ZONE))}</time> <span>МСК</span></small></li>`
+    ${sharedCheck?'':`<small>${checkedMarkup(document.checkedAt)}</small>`}</li>`
   ).join('');
   ($('sourceLink') as HTMLAnchorElement).href=STUDENT_PAGE;
   $('statusText').textContent=state.status.toUpperCase();
@@ -460,9 +489,9 @@ function renderCardSchedule(byDay:Map<string,CalendarEvent[]>,dates:string[],ses
   return `<div class="schedule-card-grid ${columns===1?'single-day':''}" style="--schedule-days:${columns}">${dates.map(date=>{
     const departures=departuresOnDate(currentLessonChanges,date);
     const dayEvents=byDay.get(date)??[];
-    const labels=sessionDates.has(date)?'Сессия':dayEvents.length===1?'1 занятие':`${dayEvents.length} событий`;
+    const label=sessionDates.has(date)?'Сессия':date===today?'Сегодня':'';
     return `<section class="schedule-day-card ${sessionDates.has(date)?'has-session':''} ${date===today?'today':''}" data-drop-date="${date}">
-      <header class="schedule-day-head"><div><span>${weekdayLabel(date)}${date===today?' · Сегодня':''}</span><h3>${esc(longDateRu(date))}</h3><small>${labels}</small></div><button class="schedule-day-add" type="button" data-action="new-event" data-jump-date="${date}" aria-label="Создать событие ${esc(longDateRu(date))}">＋</button></header>
+      <header class="schedule-day-head"><div><h3>${esc(longDateRu(date))}</h3>${label?`<small>${label}</small>`:''}</div><button class="schedule-day-add" type="button" data-action="new-event" data-jump-date="${date}" aria-label="Создать событие ${esc(longDateRu(date))}">＋</button></header>
       ${kugTags(date)?`<div class="schedule-day-kug">${kugTags(date)}</div>`:''}
       <div class="schedule-event-stack">${dayEvents.map(e=>{
         if(e.assessment)return assessmentCardMarkup(e);
@@ -470,11 +499,11 @@ function renderCardSchedule(byDay:Map<string,CalendarEvent[]>,dates:string[],ses
         const time=e.allDay?'Весь день':startDate<date?(endDate===date?`Продолжается · до ${calendarEventTime(e,state.timezone,'end')}`:'Продолжается'):endDate>date?`${calendarEventTime(e,state.timezone)} · продолжается`:`${calendarEventTime(e,state.timezone)}–${calendarEventTime(e,state.timezone,'end')}`;
         const status=e.status??'planned',personal=e.kind==='personal';
         return `<article class="calendar-event schedule-event-card ${personal?'personal':'official'} status-${status}" data-event-id="${esc(e.id)}" data-event-kind="${e.kind}" ${personal?'draggable="true"':''} style="${subjectAppearance(e)}">
-          <div class="schedule-event-head"><span class="event-time">${esc(time)}</span><span class="status-badge">${esc(STATUS_LABEL[status])}</span></div>
+          <div class="schedule-event-head"><span class="event-time">${esc(time)}</span>${status==='planned'?'':`<span class="status-badge">${esc(STATUS_LABEL[status])}</span>`}</div>
           ${lessonChangeBadge(e,currentLessonChanges)}<button type="button" class="schedule-event-open" data-public-text="${e.kind==='schedule'?'text':'false'}" data-open-event="${esc(e.id)}" aria-label="Открыть ${esc(title)}"><span class="schedule-event-title">${eventHalfMarkup(e,true)}<strong><span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(title)}</span></strong>${taskBadge(title)}</span>${lessonTopicMarkup(e)}<span class="lesson-card-facts">${lessonTypeMarkup(e)}${lessonPlaceMarkup(e.location,e.kind==='schedule')}</span>${e.kind==='schedule'&&e.teacher?`<span class="schedule-event-meta"><span translate="no">${esc(e.teacher)}</span></span>`:''}</button>
           <div class="schedule-event-actions">${e.kind==='schedule'?`<button type="button" class="event-homework-link" data-homework-from-event="${esc(e.id)}">＋ Записать ДЗ</button>`:''}${personal?`<button class="duration-adjust" type="button" data-duration-adjust="-15" aria-label="Сократить длительность на 15 минут">−15 мин</button><button class="duration-adjust" type="button" data-duration-adjust="15" aria-label="Увеличить длительность на 15 минут">＋15 мин</button>`:''}</div>
         </article>`;
-      }).join('')||(departures.length||sessionDates.has(date)?'':`<div class="schedule-day-empty"><span>Свободный день</span><button type="button" data-action="new-event" data-jump-date="${date}">＋ Добавить событие</button></div>`)}${departures.map(departureMarkup).join('')}</div>
+      }).join('')||(departures.length||sessionDates.has(date)?'':`<div class="schedule-day-empty">Свободный день</div>`)}${departures.map(departureMarkup).join('')}</div>
     </section>`;
   }).join('')}</div>`;
 }
@@ -498,7 +527,7 @@ function renderMobile(byDay:Map<string,CalendarEvent[]>,dates:string[],sessionDa
     const dayEvents=byDay.get(d)??[];
     const departures=departuresOnDate(currentLessonChanges,d);
     const tags=kugTags(d);
-    return `<section class="mobile-day ${sessionDates.has(d)?'has-session':''} ${d===today?'today':''}" data-drop-date="${d}"><header><div><span>${weekdayLabel(d)}</span><h3>${longDateRu(d)}</h3></div><b>${sessionDates.has(d)?'Сессия':dayEvents.length}</b></header>${tags?`<div class="kug-mobile-day-tags">${tags}</div>`:''}<div class="mobile-event-list">${dayEvents.map(e=>{if(e.assessment)return assessmentCardMarkup(e);const st=e.allDay?'Весь день':calendarEventDate(e,state.timezone)===d?calendarEventTime(e,state.timezone):'00:00';const en=e.allDay?'':calendarEventDate(e,state.timezone,'end')===d?calendarEventTime(e,state.timezone,'end'):'24:00';const title=e.title??(('subject' in e)?e.subject:'');return `<div class="mobile-event-wrap"><button class="mobile-event ${e.kind==='personal'?'personal':'official'}" data-open-event="${esc(e.id)}" style="${subjectAppearance(e)}"><span class="mobile-lesson-kind lesson-kind-pill lesson-kind-${e.kind==='personal'?'personal':e.type||'other'}">${icon(e.type==='lecture'?'books':e.type==='practice'?'medicine':e.type==='lab'?'flask':'calendar')}${e.kind==='personal'?'Личное':e.type==='practice'?'ПЗ':e.type==='lecture'?'Лекция':e.type==='lab'?'Лабораторная':e.type==='assessment'?'Контроль':'Занятие'}</span><span class="mobile-event-time">${e.allDay?'Весь день':`${st}–${en}`}</span><span class="mobile-event-title">${eventHalfMarkup(e,true)}<strong><span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(String(title))}</span></strong>${taskBadge(String(title))}</span>${lessonTopicMarkup(e)}${lessonPlaceMarkup(e.location,e.kind==='schedule')}</button>${lessonChangeBadge(e,currentLessonChanges)}${e.kind==='schedule'?`<button type="button" class="mobile-homework-link" data-homework-from-event="${esc(e.id)}">＋ Записать ДЗ</button>`:''}</div>`;}).join('')||(departures.length||sessionDates.has(d)?'':'<div class="day-empty">Свободный день</div>')}${departures.map(departureMarkup).join('')}</div></section>`;
+    return `<section class="mobile-day ${sessionDates.has(d)?'has-session':''} ${d===today?'today':''}" data-drop-date="${d}"><header><h3>${longDateRu(d)}</h3>${sessionDates.has(d)||d===today?`<b>${sessionDates.has(d)?'Сессия':'Сегодня'}</b>`:''}</header>${tags?`<div class="kug-mobile-day-tags">${tags}</div>`:''}<div class="mobile-event-list">${dayEvents.map(e=>{if(e.assessment)return assessmentCardMarkup(e);const st=e.allDay?'Весь день':calendarEventDate(e,state.timezone)===d?calendarEventTime(e,state.timezone):'00:00';const en=e.allDay?'':calendarEventDate(e,state.timezone,'end')===d?calendarEventTime(e,state.timezone,'end'):'24:00';const title=e.title??(('subject' in e)?e.subject:'');return `<div class="mobile-event-wrap"><button class="mobile-event ${e.kind==='personal'?'personal':'official'}" data-open-event="${esc(e.id)}" style="${subjectAppearance(e)}"><span class="mobile-lesson-header"><span class="mobile-event-time">${e.allDay?'Весь день':`${st}–${en}`}</span><span class="mobile-lesson-kind lesson-kind-pill lesson-kind-${e.kind==='personal'?'personal':e.type||'other'}">${icon(e.type==='lecture'?'books':e.type==='practice'?'medicine':e.type==='lab'?'flask':'calendar')}${e.kind==='personal'?'Личное':e.type==='practice'?'ПЗ':e.type==='lecture'?'Лекция':e.type==='lab'?'Лабораторная':e.type==='assessment'?'Контроль':'Занятие'}</span></span><span class="mobile-event-title">${eventHalfMarkup(e,true)}<strong><span translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(String(title))}</span></strong>${taskBadge(String(title))}</span>${lessonTopicMarkup(e)}${lessonPlaceMarkup(e.location,e.kind==='schedule')}</button>${lessonChangeBadge(e,currentLessonChanges)}${e.kind==='schedule'?`<button type="button" class="mobile-homework-link" data-homework-from-event="${esc(e.id)}">＋ Записать ДЗ</button>`:''}</div>`;}).join('')||(departures.length||sessionDates.has(d)?'':'<div class="day-empty">Свободный день</div>')}${departures.map(departureMarkup).join('')}</div></section>`;
   }).join('')}</div>`;
 }
 function renderMonth(byDay:Map<string,CalendarEvent[]>,dates:string[],sessionDates:Set<string>){

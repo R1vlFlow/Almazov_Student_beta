@@ -1,5 +1,9 @@
 /** English interface copy. Official documents and personal entries are never translated. */
 export const EN_MESSAGES:Readonly<Record<string,string>> = {
+  "Расписание на завтра": "Tomorrow’s timetable",
+  "Текущий период": "Current period",
+  "Документы ИМО": "Institute timetable documents",
+  "Календарь и установка": "Calendar and installation",
   "Вид и фильтры расписания": "Schedule view and filters",
   "Фильтры включены": "Filters active",
   "Расписание на сайте ИМО ↗": "Schedule on the institute website ↗",

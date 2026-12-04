@@ -50,8 +50,8 @@ test('weekly workweek explicitly includes Monday through Saturday', () => {
   assert.match(app, /const DAYS=\['Пн','Вт','Ср','Чт','Пт','Сб','Вс'\]/);
   assert.match(app, /from:dates\[0\]!,to:dates\[5\]!,dates/);
   assert.match(app, /function weekdayLabel\(d:string\)/);
-  assert.match(app, /<header class=\"schedule-day-head\"><div><span>\$\{weekdayLabel\(date\)\}/);
-  assert.match(app, /<span>\$\{weekdayLabel\(d\)\}<\/span>/);
+  assert.match(app, /<header class="schedule-day-head"><div><h3>\$\{esc\(longDateRu\(date\)\)\}/);
+  assert.match(app, /<header><h3>\$\{longDateRu\(d\)\}<\/h3>/);
 });
 
 test('schedule mode selector and KUG overlays are wired to calendar rendering', () => {
