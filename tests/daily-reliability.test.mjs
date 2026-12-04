@@ -50,13 +50,13 @@ test('installed APK refreshes public schedules and KUG, with safe offline fallba
 test('startup opens the shell while schedule requests wait and offers retry if scripts stall',async()=>{
  const {runInNewContext}=await import('node:vm');
  const source=await readFile(new URL('../public/boot.js',import.meta.url),'utf8');
- const startup=source.slice(source.indexOf('function initStartupNotice()'),source.lastIndexOf("if(document.readyState==='loading')"));
+ const startup=source.slice(source.indexOf('function initStartupSplash()'),source.lastIndexOf("if(document.readyState==='loading')"));
  function launch(){
   const handlers={},timers=[],children=[];let removed=false,reloads=0;
   const app={inert:false};const status={},note={parentElement:{append:node=>children.push(node)}};
   const splash={classList:{add(){}},remove(){removed=true;},append:node=>children.push(node)};
   const nodes={appSplash:splash,splashStatus:status,splashNote:note};
-  runInNewContext(startup+';initStartupNotice();',{
+  runInNewContext(startup+';initStartupSplash();',{
    document:{getElementById:id=>nodes[id],querySelector:()=>app,createElement:()=>({addEventListener(name,fn){this[name]=fn;}})},
    window:{addEventListener:(name,fn)=>handlers[name]=fn,location:{reload(){reloads++;}}},
    performance:{now:()=>0},localStorage:{getItem:()=>null},BUILD_ID:'test',
