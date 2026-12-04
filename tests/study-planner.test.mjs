@@ -132,6 +132,17 @@ test('legacy tasks gain safe defaults and task edits preserve attachment, identi
  const saved=store.readPersonalization().tasks[0];assert.equal(saved.attachmentData,current.attachmentData);assert.equal(saved.id,current.id);assert.equal(saved.group,'123');assert.equal(saved.status,'done');
  assert.ok(localStorage.getItem('almazov.backup.personalization.pre-v2'));
 });
+test('legacy deadlines keep their saved zone when the display follows a different device zone',async()=>{
+ globalThis.localStorage=new MemoryStorage();
+ localStorage.setItem('almazov.personalization.v1',JSON.stringify({
+   timezone:'America/Los_Angeles', tasks:[task({due:'2026-11-27T09:00'}),task({id:'explicit',dueTimeZone:'Asia/Tokyo'})]
+ }));
+ const store=await import('../dist/services/personalizationStore.js?automatic-zone-migration');
+ const [legacy,explicit]=store.readPersonalization().tasks;
+ assert.equal(legacy.dueTimeZone,'America/Los_Angeles');
+ assert.equal(taskDueAt(legacy,'Europe/Moscow'),Date.parse('2026-11-27T17:00:00Z'));
+ assert.equal(explicit.dueTimeZone,'Asia/Tokyo');
+});
 test('real profile schedule fixtures produce preparation lessons for all published programs/courses',async()=>{
  for(const [program,courses] of [['31.05.01',[1,2,3,4,5,6]],['31.05.02',[1,2]],['37.05.01',[1,2]]])for(const course of courses){
   const payload=JSON.parse(await readFile(new URL(`../dist/data/schedules/${program}/${course}.json`,import.meta.url),'utf8'));

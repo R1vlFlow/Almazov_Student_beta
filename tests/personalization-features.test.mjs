@@ -79,12 +79,14 @@ test('homework form and list support due dates, priorities, statuses, links and 
 });
 
 test('personal profile exposes appearance without duplicating academic filters', () => {
-  for (const id of ['profileNickname', 'avatarUpload', 'avatarPresets', 'profileAccent', 'modalTimezone']) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ['profileNickname', 'avatarUpload', 'avatarPresets', 'profileAccent']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.doesNotMatch(html, /id="(?:modalTimezone|settingsTimezone)"/);
+  assert.match(html, /<input type="hidden" id="eventTimezone">/);
   for (const id of ['modalProgram','modalCourse','modalGroup']) assert.ok(!html.includes(`id="${id}"`));
   for (const id of ['programSelect','courseSelect','groupSelect']) assert.ok(html.includes(`id="${id}"`));
-  const save=app.slice(app.indexOf('async function saveProfile()'),app.indexOf('async function cropAvatar'));
+  const save=app.slice(app.indexOf('function saveProfile()'),app.indexOf('async function cropAvatar'));
   assert.ok(!save.includes('setAcademicProfile')&&!save.includes('state.profile='));
-  assert.match(app, /async function saveProfile\(\)/);
+  assert.match(app, /function saveProfile\(\)/);
   assert.match(app, /cropAvatar\(file:File\)/);
   assert.match(app, /updatePersonalization\(\{displayName:nickname,accentColor:/);
   assert.match(app, /setAcademicProfile\(state\.profile\)/);

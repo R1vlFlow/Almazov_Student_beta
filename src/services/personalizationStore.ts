@@ -119,7 +119,10 @@ function normalize(raw: unknown): PersonalizationState {
   const gradients:Record<string,string>={};
   if(plain(raw.subjectGradients))for(const [key,id] of subjectEntries(raw.subjectGradients)){const normalizedKey=subjectColorKey(key);if(normalizedKey&&validGradientId(id))gradients[normalizedKey]=id;}
   if (plain(raw.subjectTeachers)) for (const [key, value] of subjectEntries(raw.subjectTeachers)) { const normalizedKey = subjectColorKey(key); if (normalizedKey && typeof value === 'string' && value.trim()) teachers[normalizedKey] = value.trim().slice(0, 120); }
+  // Keep the original meaning of deadlines entered before per-task time zones.
+  const timezone = validTimeZone(raw.timezone) ?? INITIAL.timezone;
   const normalizedTasks = taskRaw.map(normalizeTask).filter((x): x is HomeworkTask => x !== null);
+  for(const task of normalizedTasks)if(task.due&&!task.dueTimeZone)task.dueTimeZone=timezone;
   const normalizedMaterials = materialRaw.map(normalizeMaterial).filter((x): x is PersonalMaterial => x !== null);
   const swatches = ['#5478d4', '#138a72', '#bc674d', '#8567be', '#b18120', '#247eae', '#b14d7d', '#657c4e'];
   for (const subject of [...normalizedTasks.map(t => t.subject), ...normalizedMaterials.map(m => m.subject)]) {
@@ -139,7 +142,7 @@ function normalize(raw: unknown): PersonalizationState {
     avatarDataUrl: typeof raw.avatarDataUrl === 'string' && /^data:image\/(?:webp|png|jpeg);base64,[a-z\d+/=]+$/i.test(raw.avatarDataUrl) && raw.avatarDataUrl.length < 160_000 ? raw.avatarDataUrl : '',
     accentColor: color(raw.accentColor, INITIAL.accentColor), accentStyle:raw.accentStyle==='gradient'?'gradient':'solid', accentGradient:validGradientId(raw.accentGradient)?raw.accentGradient:undefined, theme,
     textScale: [100,110,120,135,150].includes(Number(raw.textScale)) ? Number(raw.textScale) : 100,
-    timezone: typeof raw.timezone === 'string' && raw.timezone.length < 80 ? raw.timezone : INITIAL.timezone,
+    timezone,
     double1: color(raw.double1, INITIAL.double1), double2: color(raw.double2, INITIAL.double2),double1Gradient:validGradientId(raw.double1Gradient)?raw.double1Gradient:undefined,double2Gradient:validGradientId(raw.double2Gradient)?raw.double2Gradient:undefined,subjectGradients:gradients,
     subjectColors: colors, subjectTeachers: teachers, tasks: normalizedTasks, materials: normalizedMaterials, preparationItems:normalizePreparation(raw.preparationItems)
   };

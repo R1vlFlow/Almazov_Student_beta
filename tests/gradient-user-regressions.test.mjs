@@ -13,6 +13,11 @@ test('subject picker offers 24 real, distinct two-color gradients independently 
  assert.equal(new Set(GRADIENT_PALETTES.map(p=>gradientBackground(p.id))).size,24);
  for(const p of GRADIENT_PALETTES){assert.notEqual(p.from,p.to);assert.match(gradientBackground(p.id),/^linear-gradient\(120deg, #[\da-f]{6} 0%, #[\da-f]{6} 100%\)$/);assert.ok(['#ffffff','#172033'].includes(gradientForeground(p.id)));assert.equal(validGradientId(p.id),true);}
  const html=appearancePickerMarkup('#315fce','gradient','blue-purple');assert.equal((html.match(/data-gradient-id=/g)||[]).length,24);assert.equal((html.match(/linear-gradient/g)||[]).length,24);
+ const solid=appearancePickerMarkup('#315fce','solid');
+ assert.equal((solid.match(/data-accent-color=/g)||[]).length,25);
+ assert.equal((solid.match(/aria-pressed="true"/g)||[]).length,1);
+ assert.deepEqual(new Set([...solid.matchAll(/data-accent-color="([^"]+)"/g)].map(match=>match[1])),
+   new Set(['#315fce',...APPEARANCE_PALETTES.map(p=>p.color)]));
  assert.equal(gradientBackground('url(javascript:alert(1))'),'');assert.equal(validGradientId('linear-gradient(red,blue)'),false);
 });
 test('gradient choices round trip without changing names, teacher notes, tasks or legacy colors',async()=>{
