@@ -108,12 +108,18 @@ function renderProfilePalette(){
  const preview=$('avatarPreview');preview.style.setProperty('--avatar-draft-background',appearanceBackground(color,profileAccentStyleDraft,profileGradientDraft));preview.style.color=profileAccentStyleDraft==='gradient'?gradientForeground(profileGradientDraft):luminance(color)>.42?'#172033':'#ffffff';
 }
 function currentPreparationItems(){return (readPersonalization().preparationItems??[]).filter(item=>item.date===addDays(todayISO(STUDY_TIME_ZONE),1)&&taskMatchesProfile(item,state.profile));}
-function renderPreparationChecklist(){const items=currentPreparationItems();$('preparationList').innerHTML=preparationChecklistMarkup(items);$('preparationProgress').textContent=`Собрано ${items.filter(x=>x.done).length} из ${items.length}`;}
+function renderPreparationChecklist(){
+ const items=currentPreparationItems();
+ $('preparationList').innerHTML=preparationChecklistMarkup(items);
+ $('preparationProgress').textContent=items.length?`Собрано ${items.filter(x=>x.done).length} из ${items.length}`:'';
+}
 function renderTomorrow(){
  renderChangeIndicators();preparationDate=addDays(todayISO(STUDY_TIME_ZONE),1);
  $('preparationContext').textContent=`${longDateRu(preparationDate)} · группа ${state.profile.group} · МСК`;
  const result=preparationMarkup({profile:state.profile,date:preparationDate,timeZone:state.timezone,events:state.status==='loading'?[]:getPreparedEvents(state.homePersonal),tasks:readTasks(),materials:getResourceItems(),status:state.status,changeBadge:event=>lessonChangeBadge(event,currentLessonChanges)});
- $('preparationContent').innerHTML=result.html;renderPreparationChecklist();renderChangeIndicators();
+ $('preparationContent').innerHTML=result.html;
+ $('preparationTasks').innerHTML=result.tasksHtml;
+ renderPreparationChecklist();renderChangeIndicators();
 
 }
 function refreshTaskViews(){state.tasks=readTasks();renderChangeIndicators();if(state.page==='homework')renderTasks();if(state.page==='tomorrow')renderTomorrow();if(state.page==='home')renderHome();if(state.page==='schedule')renderSchedule();}
