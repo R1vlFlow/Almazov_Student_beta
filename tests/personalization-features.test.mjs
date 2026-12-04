@@ -42,6 +42,13 @@ test('central personalization store persists profile, theme, subject colors, hom
   assert.equal(next.materials[0].helpfulness, 5);
   assert.ok(globalThis.localStorage.getItem('almazov.personalization.v1'));
   assert.equal(initial.version, 2);
+  const options = [...html.match(/<select id="textScale">([\s\S]*?)<\/select>/)[1].matchAll(/<option value="(\d+)"/g)];
+  for (const [, value] of options) {
+    const percent = Number(value);
+    assert.equal(store.updatePersonalization({textScale: percent}).textScale, percent);
+    assert.equal(JSON.parse(globalThis.localStorage.getItem('almazov.personalization.v1')).textScale, percent);
+  }
+  assert.ok(options.some(([, value]) => Number(value) < 100));
   assert.equal(store.updatePersonalization({textScale:999}).textScale,100);
 });
 
@@ -115,7 +122,7 @@ test('subject color uses the same normalized key in calendar, homework, resource
   assert.match(app, /function subjectColor\(e:CalendarEvent\)/);
   assert.match(app, /subjectColorKey\(t\.subject\)/);
   assert.match(app, /subjectColorKey\(item\.subject\)/);
-  assert.match(app, /data-subject-setting=/);
+  assert.match(app, /data-subject-color-trigger=/);
   assert.match(css, /--task-subject-color/);
   assert.match(css, /--resource-subject-color/);
 });
