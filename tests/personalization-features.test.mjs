@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {profileFromScheduleLink} from '../dist/data/roster.js';
 
 const app = await readFile(new URL('../src/app.ts', import.meta.url), 'utf8');
 const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
@@ -15,6 +16,27 @@ class MemoryStorage {
   removeItem(key) { this.values.delete(key); }
   clear() { this.values.clear(); }
 }
+
+test('fresh profiles have no group, and a confirmed course without published groups survives reload', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const store = await import('../dist/services/personalizationStore.js?new-profile');
+  assert.equal(store.readPersonalization().academicProfile.group, '');
+  assert.equal(store.readPersonalization().academicProfileConfirmed, false);
+  store.setAcademicProfile({program:'31.05.02',course:3,group:''});
+  const restored = await import('../dist/services/personalizationStore.js?confirmed-profile');
+  assert.equal(restored.readPersonalization().academicProfileConfirmed, true);
+  assert.equal(restored.readPersonalization().academicProfile.course, 3);
+});
+
+test('shared links prefill recognised groups without carrying a saved group across programmes', () => {
+  const saved = {program:'31.05.01',course:1,group:'123'};
+  assert.deepEqual(profileFromScheduleLink(saved,new URLSearchParams('course=4&group=423')),
+    {program:'31.05.01',course:4,group:'423'});
+  assert.deepEqual(profileFromScheduleLink(saved,new URLSearchParams('program=31.05.02&course=2')),
+    {program:'31.05.02',course:2,group:''});
+  assert.equal(profileFromScheduleLink(saved,new URLSearchParams('course=4&group=424')).group,'');
+  assert.deepEqual(profileFromScheduleLink(saved,new URLSearchParams('group=000')),saved);
+});
 
 test('central personalization store persists profile, theme, subject colors, homework and materials', async () => {
   globalThis.localStorage = new MemoryStorage();
@@ -96,7 +118,7 @@ test('personal profile exposes appearance without duplicating academic filters',
   assert.match(app, /function saveProfile\(\)/);
   assert.match(app, /cropAvatar\(file:File\)/);
   assert.match(app, /updatePersonalization\(\{displayName:nickname,accentColor:/);
-  assert.match(app, /setAcademicProfile\(state\.profile\)/);
+  assert.match(app, /setAcademicProfile\(profile\)/);
   assert.match(app, /function applyAppearance\(\)/);
 });
 

@@ -31,6 +31,7 @@ export interface PreparationItem extends AcademicProfile {id:string;date:string;
 export interface PersonalizationState {
   version: 2;
   academicProfile: AcademicProfile;
+  academicProfileConfirmed: boolean;
   displayName: string;
   avatarPreset: string;
   avatarDataUrl: string;
@@ -58,7 +59,8 @@ const MIGRATION_BACKUP_KEY = 'almazov.backup.personalization.pre-v2';
 let migrationWriteSafe = true;
 const INITIAL: PersonalizationState = {
   version: 2,
-  academicProfile: { program: '31.05.01', course: 1, group: '123' },
+  academicProfile: { program: '31.05.01', course: 1, group: '' },
+  academicProfileConfirmed: false,
   displayName: '', avatarPreset: 'profile', avatarDataUrl: '', accentColor: '#315fce',
   theme: 'system', textScale: 100, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Moscow',
   double1: '#315fce', double2: '#1f9073', subjectColors: {}, subjectTeachers: {}, tasks: [], materials: []
@@ -137,6 +139,9 @@ function normalize(raw: unknown): PersonalizationState {
       course: (Number.isInteger(ap.course) && Number(ap.course) >= 1 && Number(ap.course) <= 6 ? Number(ap.course) : INITIAL.academicProfile.course) as Course,
       group: typeof ap.group === 'string' ? ap.group.slice(0, 40) : INITIAL.academicProfile.group
     },
+    academicProfileConfirmed: typeof raw.academicProfileConfirmed === 'boolean'
+      ? raw.academicProfileConfirmed
+      : typeof ap.group === 'string' && Boolean(ap.group.trim()),
     displayName: typeof raw.displayName === 'string' ? raw.displayName.slice(0, 36) : '',
     avatarPreset: normalizeAvatarPreset(raw.avatarPreset),
     avatarDataUrl: typeof raw.avatarDataUrl === 'string' && /^data:image\/(?:webp|png|jpeg);base64,[a-z\d+/=]+$/i.test(raw.avatarDataUrl) && raw.avatarDataUrl.length < 160_000 ? raw.avatarDataUrl : '',
@@ -153,6 +158,7 @@ function migrateLegacy(): PersonalizationState {
     const profile = JSON.parse(localStorage.getItem('almazov.profile') ?? 'null') as Record<string, unknown> | null;
     if (plain(profile)) {
       base.academicProfile = { program: (profile.program as ProgramCode) || base.academicProfile.program, course: (Number(profile.course) || 1) as Course, group: String(profile.group ?? base.academicProfile.group) };
+      base.academicProfileConfirmed = Boolean(base.academicProfile.group.trim());
       base.displayName = typeof profile.displayName === 'string' ? profile.displayName.slice(0, 36) : typeof profile.nickname === 'string' ? profile.nickname.slice(0, 36) : typeof profile.name === 'string' ? profile.name.slice(0, 36) : base.displayName;
       base.avatarPreset = normalizeAvatarPreset(profile.avatarPreset);
       base.avatarDataUrl = typeof profile.avatarDataUrl === 'string' && /^data:image\/(?:webp|png|jpeg);base64,[a-z\d+/=]+$/i.test(profile.avatarDataUrl) && profile.avatarDataUrl.length < 160_000 ? profile.avatarDataUrl : base.avatarDataUrl;
@@ -214,5 +220,5 @@ export function savePersonalization(next: PersonalizationState): Personalization
 export function updatePersonalization(patch: Partial<PersonalizationState>): PersonalizationState {
   return savePersonalization({ ...readPersonalization(), ...patch });
 }
-export function setAcademicProfile(profile: AcademicProfile): void { updatePersonalization({ academicProfile: profile }); }
+export function setAcademicProfile(profile: AcademicProfile): void { updatePersonalization({ academicProfile: profile, academicProfileConfirmed: true }); }
 export function subjectColorKey(subject: string): string { return subjectDisplayName(subject).normalize('NFKC').toLocaleLowerCase('ru-RU').replace(/\s+/g, ' ').slice(0, 180); }

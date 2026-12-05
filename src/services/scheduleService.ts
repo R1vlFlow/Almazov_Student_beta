@@ -74,7 +74,7 @@ export async function loadSchedule(program:ProgramCode,course:Course):Promise<Sc
     memory.set(key,result);return result;
   }
   const pub=PROGRAMS.find(p=>p.code===program)?.publishedCourses.includes(course);
-  const result:ScheduleLoadResult={status:'unavailable',events:[],sourceUrl:sourceFor(program,course),issues:[],message:pub?`Официальный источник опубликован, но серверный snapshot сейчас недоступен. Нажмите «Обновить» или откройте официальный источник.`:`Официальное расписание ${PROGRAMS.find(p=>p.code===program)?.title??program}, ${course} курса, сейчас не опубликовано на странице кабинета студента.`};
+  const result:ScheduleLoadResult={status:'unavailable',events:[],sourceUrl:sourceFor(program,course),issues:pub?[]:['UNPUBLISHED_DATA'],message:pub?`Официальный источник опубликован, но серверный snapshot сейчас недоступен. Нажмите «Обновить» или откройте официальный источник.`:`Официальное расписание ${PROGRAMS.find(p=>p.code===program)?.title??program}, ${course} курса, сейчас не опубликовано на странице кабинета студента.`};
   memory.set(key,result);return result;
 }
 
@@ -88,7 +88,7 @@ async function loadStaticSnapshot(program:ProgramCode,course:Course):Promise<Sch
     const {payload,offline}=await fetchPublishedData(url.toString(),(value):value is Snapshot=>Boolean(value&&typeof value==='object'&&Array.isArray((value as Snapshot).events)),20000);
     const weeklyBlocks=Array.isArray(payload.weeklyBlocks)?payload.weeklyBlocks:[];
     if(payload.events.length===0&&weeklyBlocks.length===0){
-      if(payload.status==='unpublished')return {status:'unavailable',events:[],generatedAt:payload.generatedAt,sourceUrl:payload.sourceUrl,sourceName:payload.sourceName,issues:Array.isArray(payload.issues)?payload.issues:[],coverage:payload.coverage,message:payload.message??'Нет опубликованных данных для выбранного курса.'};
+      if(payload.status==='unpublished')return {status:'unavailable',events:[],generatedAt:payload.generatedAt,sourceUrl:payload.sourceUrl,sourceName:payload.sourceName,issues:[...new Set([...(Array.isArray(payload.issues)?payload.issues:[]),'UNPUBLISHED_DATA'])],coverage:payload.coverage,message:payload.message??'Нет опубликованных данных для выбранного курса.'};
       if(payload.status==='unavailable')return {status:'unavailable',events:[],generatedAt:payload.generatedAt,sourceUrl:payload.sourceUrl,sourceName:payload.sourceName,issues:Array.isArray(payload.issues)?payload.issues:[],coverage:payload.coverage,message:payload.message??'Расписание для выбранного курса недоступно.'};
       return null;
     }

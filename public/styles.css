@@ -874,6 +874,46 @@ html[data-theme=dark] :is(#page-schedule,#eventDetailModal){
 @media(max-width:420px){.session-detail{grid-template-columns:1fr}}
 .schedule-heading{align-items:baseline;gap:12px;margin-bottom:12px}
 .schedule-heading h1,.preparation-heading h1{margin-bottom:0}
+.schedule-heading-context { display:flex; align-items:baseline; flex-wrap:wrap; gap:3px 12px; min-width:0; }
+#scheduleGroupLabel { color:var(--design-link); min-height:34px; }
+#scheduleGroupLabel::after { content:"⌄"; margin-inline-start:5px; }
+.schedule-heading-context .schedule-freshness,.home-heading .schedule-freshness {
+  margin:0;
+  font-size:calc(13px * var(--text-scale,1));
+  color:var(--text-2);
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.schedule-freshness[data-delayed=true] { border-inline-start:2px solid var(--warning); padding-inline-start:7px; }
+.home-heading .schedule-freshness { margin-block-start:5px; }
+#homeTodayTimeline [data-jump-date] { min-height:44px; color:var(--design-link); }
+#scheduleUnavailable { margin:8px 0 18px; padding:15px 18px; border-inline-start:3px solid var(--accent); background:var(--surface); border-radius:8px; }
+:is(#scheduleUnavailable,.schedule-empty-copy) :is(h2,h3) { margin:0 0 6px; font-size:calc(19px * var(--text-scale,1)); }
+:is(#scheduleUnavailable,.schedule-empty-copy) p { margin:0; color:var(--text-2); line-height:1.5; }
+:is(#scheduleUnavailable,.schedule-empty-copy) .btn { margin-block-start:10px; max-width:100%; white-space:normal; }
+:is(#homeTodayPanel,#homeTodayCount,#scheduleGroupLabel,#scheduleUnavailable,.schedule-freshness)[hidden] { display:none!important; }
+#page-schedule[data-group-required=true] > :not(.schedule-heading,#scheduleUnavailable),
+#page-schedule[data-schedule-unavailable=true] > :is(.period-bar,.mobile-period-nav,#weekStrip,#scheduleRoot) { display:none; }
+
+.choosing-group :is(.sidebar,.topbar,#releaseNotice) { display:none!important; }
+body.choosing-group .main { margin-inline:0; }
+#page-setup { max-width:32rem; padding-block-start:clamp(24px,9vh,86px); }
+.group-setup-brand { display:flex; align-items:center; gap:11px; color:var(--design-link); font-size:calc(16px * var(--text-scale,1)); font-weight:650; }
+.group-setup-brand img { border-radius:10px; }
+.group-setup h1 { margin:18px 0 19px; font-size:calc(clamp(26px,4vw,38px) * var(--text-scale,1)); line-height:1.15; overflow-wrap:anywhere; }
+.group-setup h1:focus { outline:none; }
+.group-setup-form,.group-setup-fields { display:grid; gap:12px; }
+.group-setup-fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr)); }
+.group-setup-form label { display:grid; min-width:0; gap:5px; color:var(--text-2); font-size:calc(14px * var(--text-scale,1)); }
+.group-setup-form .ui-select-trigger { background:var(--surface); }
+.group-setup-form .ui-select-trigger:disabled { opacity:.68; cursor:default; }
+.group-setup-form p { margin:0; color:var(--text-2); }
+.group-setup-form p:empty { display:none; }
+.group-setup-form #setupError { color:var(--danger); }
+.group-setup-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-block-start:4px; }
+.group-setup-actions button { min-height:44px; white-space:normal; }
+.group-setup-actions .text-link { color:var(--design-link); }
+.group-setup-actions .btn:disabled { opacity:.55; cursor:default; }
 .schedule-lead{margin-bottom:12px}
 .schedule-lead-card{display:grid;grid-template-columns:minmax(92px,auto) minmax(0,1fr) auto;align-items:center;gap:clamp(12px,3vw,24px);width:100%;padding:clamp(12px,3vw,24px);border:1px solid var(--border);border-inline-start:4px solid var(--accent);border-radius:16px;text-align:start;background:var(--surface);color:var(--text)}
 .schedule-lead-card:hover{border-color:var(--accent)}
@@ -1250,7 +1290,6 @@ html[data-compact-layout=true] #page-settings .notification-setting-row { grid-t
 @media(max-width:500px) {
   #page-settings .notification-setting-row { grid-template-columns:minmax(0,1fr); }
 }
-#scheduleSourceDelay { color:var(--warning); }
 #page-resources .resource-subject-group,
 #page-resources .resource-card {
   background:transparent;
