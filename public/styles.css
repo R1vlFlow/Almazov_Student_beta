@@ -925,8 +925,9 @@ body.choosing-group .main { margin-inline:0; }
   flex:none;
   inline-size:48px;
   block-size:auto;
+  aspect-ratio:1;
   border-radius:13px;
-  object-fit:contain;
+  object-fit:cover;
 }
 .group-setup h1 {
   grid-area:heading;
