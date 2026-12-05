@@ -28,18 +28,11 @@ for needle in required_workflow:
         raise SystemExit(f'WORKFLOW CONTRACT FAILED: missing {needle!r}')
 
 
-required_cadence = [
-    "cron: '*/20 * * * *'",
-    "minute_of_day % 40",
-    "phase < 20",
-    "outputs:",
-    "refresh_due:",
-    "needs: cadence",
-    "if: needs.cadence.outputs.refresh_due == 'true'",
-]
-for needle in required_cadence:
-    if needle not in text:
-        raise SystemExit(f"WORKFLOW CONTRACT FAILED: 40-minute sync gate missing {needle!r}")
+if "cron: '17 */2 * * *'" not in text:
+    raise SystemExit('WORKFLOW CONTRACT FAILED: missing two-hour sync schedule')
+if 'needs: cadence' in text or 'refresh_due' in text:
+    raise SystemExit('WORKFLOW CONTRACT FAILED: a delayed cron trigger must still run the source sync')
+
 
 required_sync = [
     'scripts/sync_kug_and_calendar.py',

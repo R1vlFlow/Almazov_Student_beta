@@ -46,8 +46,9 @@ test('preparation merges only explicit double parts and never mutates schedule e
 });
 test('tomorrow meme requires a loaded timetable with no classes; tasks and personal plans remain available',async()=>{
  const context={profile,date:'2026-11-27',timeZone:'Europe/Moscow',events:[],tasks:[task()],materials:[],status:'live'};
- const empty=preparationMarkup(context).html;
- assert.match(empty,/tomorrow-hamster\.webp/);assert.match(empty,/Алмазик <em>отдыхает/);assert.match(empty,/Подготовиться/);assert.match(empty,/data-task-edit="t"/);
+ const empty=preparationMarkup(context);
+ assert.match(empty.html,/tomorrow-hamster\.webp/);assert.match(empty.html,/Алмазик <em>отдыхает/);
+ assert.match(empty.tasksHtml,/Подготовиться/);assert.match(empty.tasksHtml,/data-task-edit="t"/);
  for(const status of ['loading','error','unavailable','cache','partial'])assert.doesNotMatch(preparationMarkup({...context,status}).html,/tomorrow-hamster/);
  assert.doesNotMatch(preparationMarkup({...context,events:[calendar()]}).html,/tomorrow-hamster/);
  const personal=preparationMarkup({...context,events:[calendar({kind:'personal',title:'Личный план'})]}).html;
@@ -116,7 +117,8 @@ test('large history bounds stored details and discloses full change count',()=>{
 });
 test('rendered preparation and change history escape student/source strings and avoid unsafe links',()=>{
  const bad='<img src=x onerror=alert(1)>';
- const view=preparationMarkup({profile,date:'2026-11-27',timeZone:'Europe/Moscow',events:[calendar({title:bad,subject:bad,location:bad,type:'lecture',lessonNumber:10})],tasks:[task({subject:bad,text:bad})],materials:[{id:'m',subject:bad,title:bad,url:'javascript:alert(1)'}],status:'live'}).html;
+ const {html:day,tasksHtml}=preparationMarkup({profile,date:'2026-11-27',timeZone:'Europe/Moscow',events:[calendar({title:bad,subject:bad,location:bad,type:'lecture',lessonNumber:10})],tasks:[task({subject:bad,text:bad})],materials:[{id:'m',subject:bad,title:bad,url:'javascript:alert(1)'}],status:'live'});
+ const view=day+tasksHtml;
  assert.ok(!view.includes('<img'));assert.ok(!view.includes('javascript:'));assert.ok(!view.includes('ПЗ №10'));
  assert.ok(!preparationChecklistMarkup([{id:bad,text:bad,done:false}]).includes('<img'));
  const row=scheduleRows(snapshot([event({subject:bad,sourceUrl:'javascript:alert(1)'})]))[0];
@@ -131,6 +133,17 @@ test('legacy tasks gain safe defaults and task edits preserve attachment, identi
  const current=initial.tasks[0];store.updatePersonalization({tasks:[{...current,text:'Обновлено',kind:'report',dueTimeZone:'Europe/Moscow'}]});
  const saved=store.readPersonalization().tasks[0];assert.equal(saved.attachmentData,current.attachmentData);assert.equal(saved.id,current.id);assert.equal(saved.group,'123');assert.equal(saved.status,'done');
  assert.ok(localStorage.getItem('almazov.backup.personalization.pre-v2'));
+});
+test('legacy deadlines keep their saved zone when the display follows a different device zone',async()=>{
+ globalThis.localStorage=new MemoryStorage();
+ localStorage.setItem('almazov.personalization.v1',JSON.stringify({
+   timezone:'America/Los_Angeles', tasks:[task({due:'2026-11-27T09:00'}),task({id:'explicit',dueTimeZone:'Asia/Tokyo'})]
+ }));
+ const store=await import('../dist/services/personalizationStore.js?automatic-zone-migration');
+ const [legacy,explicit]=store.readPersonalization().tasks;
+ assert.equal(legacy.dueTimeZone,'America/Los_Angeles');
+ assert.equal(taskDueAt(legacy,'Europe/Moscow'),Date.parse('2026-11-27T17:00:00Z'));
+ assert.equal(explicit.dueTimeZone,'Asia/Tokyo');
 });
 test('real profile schedule fixtures produce preparation lessons for all published programs/courses',async()=>{
  for(const [program,courses] of [['31.05.01',[1,2,3,4,5,6]],['31.05.02',[1,2]],['37.05.01',[1,2]]])for(const course of courses){
