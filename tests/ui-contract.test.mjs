@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FIRST_COURSE_LIBRARY} from '../dist/data/firstCourseLibrary.js';
+import {oldestVerification,scheduleViewStatus} from '../dist/core/scheduleStatus.js';
+import {scheduleEmptyMarkup} from '../dist/ui/scheduleStatus.js';
 import {readFile} from 'node:fs/promises';
 
 const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
@@ -108,10 +110,23 @@ test('built static schedule exposes 4K practice blocks by official week without 
 });
 
 test('unpublished courses are labelled as unpublished rather than as load failures',()=>{
- assert.match(app,/Нет опубликованных данных/);
- assert.match(app,/healthMessage\.includes\('нет опубликован'\)/);
+ const unavailable=scheduleViewStatus(false,'unavailable',['UNPUBLISHED_DATA']);
+ assert.equal(unavailable,'unpublished');
+ assert.match(scheduleEmptyMarkup(unavailable),/не опубликовано/);
+ assert.doesNotMatch(scheduleEmptyMarkup(unavailable),/refresh-data/);
+ const failed=scheduleViewStatus(false,'unavailable',['STATIC_SNAPSHOT_MISSING']);
+ assert.equal(failed,'failed');
+ assert.match(scheduleEmptyMarkup(failed),/refresh-data/);
+ assert.match(scheduleEmptyMarkup(scheduleViewStatus(true,'live',[])),/choose-group/);
 });
 
+test('the displayed verification date never hides an older relevant source behind a newer one',()=>{
+ const documents=[{checkedAt:'2026-12-05T09:20:00Z',stream:'A'},{checkedAt:'2026-12-05T07:20:00Z',stream:'B'},
+   {checkedAt:'2026-12-05T08:20:00Z'},{checkedAt:'bad',stream:'A'}];
+ assert.equal(oldestVerification(documents,'A'),'2026-12-05T08:20:00Z');
+ assert.equal(oldestVerification(documents,'B'),'2026-12-05T07:20:00Z');
+ assert.equal(oldestVerification([],'B'),undefined);
+});
 
 test('double lesson labels render in every calendar view',()=>{
  assert.match(app,/function eventHalfLabel\(e:CalendarEvent\)/);
@@ -148,7 +163,8 @@ test('day/week schedule uses compact cards instead of the legacy vertical time g
 test('course changes capture the new selection before render and reset the old group',()=>{
  assert.match(app,/await applySelectProfile\(id!=='groupSelect'\)/);
  assert.match(app,/async function applySelectProfile\(resetGroup=false\)/);
- assert.match(app,/group:resetGroup\?'':g.value\|\|''/);
+ assert.match(app,/const group=resetGroup\?'':\(\$\('groupSelect'\) as HTMLSelectElement\)\.value/);
+ assert.match(app,/if\(!group&&groupsFor\(program,course\)\.length\)\{nav\('setup',profile\)/);
  assert.doesNotMatch(app,/if\(id==='programSelect'\|\|id==='courseSelect'\)renderProfileOptions\(\)/);
 });
 
@@ -165,7 +181,7 @@ test('phone lesson cards explicitly distinguish practice and lectures',()=>{
 });
 
 test('month day selection opens a day instead of remaining on the month',()=>{
- assert.match(app,/if\(target.dataset.jumpDate\)\{[^}]*state.view='day';await reloadEvents\(true\)/);
+ assert.match(app,/if\(target.dataset.jumpDate\)\{[^}]*state.view='day';if\(state.page!=='schedule'\)nav\('schedule'\);await reloadEvents\(true\)/);
  assert.doesNotMatch(app,/if\(state.view==='month'\)\{\}/);
 });
 test('view changes do not render every hidden page or pre-render the whole calendar',()=>{

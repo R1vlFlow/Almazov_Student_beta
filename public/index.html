@@ -52,10 +52,44 @@
 <main id="main" class="main">
 <header class="topbar"><button class="icon menu" data-action="toggle-menu" aria-label="Открыть меню">☰</button><button type="button" class="top-brand" data-action="preview-splash" aria-label="Посмотреть заставку"><img src="./assets/logo.png" alt=""></button><strong id="pageTitle" class="visually-hidden" aria-live="polite">Подготовиться к завтра</strong><div class="top-actions"><button class="btn ghost" data-action="schedule-today">Сегодня</button><button class="icon theme-button" data-action="theme" aria-label="Сменить тему">◐</button></div></header>
 
-<section id="page-home" class="page"><div class="home-heading"><h1>Сегодня</h1><p id="homeContext">—</p></div><p id="homeDataNotice" class="home-data-notice" role="status" hidden></p><section id="homeHero" class="home-next" aria-label="Ближайшее занятие"></section><div id="homeContent" class="home-content"><section class="home-today"><div class="home-section-heading"><h2>Занятия сегодня <span id="homeTodayCount">0</span></h2><button class="btn small ghost" data-page="schedule">Расписание ↗</button></div><div id="homeTodayTimeline"></div></section><section id="homeTasksPanel" class="home-tasks" hidden><div class="home-section-heading"><h2>Ближайшие сроки</h2><button class="btn small ghost" data-page="homework">Все задачи ↗</button></div><div id="homeDeadlines"></div></section></div></section>
+<section id="page-setup" class="page">
+  <div class="group-setup">
+    <div class="group-setup-brand"><img src="./assets/logo.png" alt="" width="48" height="48"><span>Almazov Student</span></div>
+    <h1 id="groupSetupTitle" tabindex="-1">Выберите свою группу</h1>
+    <form id="groupSetupForm" class="group-setup-form">
+      <label for="setupProgram">Программа<select id="setupProgram"></select></label>
+      <div class="group-setup-fields">
+        <label for="setupCourse">Курс<select id="setupCourse"></select></label>
+        <label for="setupGroup">Группа<select id="setupGroup"></select></label>
+      </div>
+      <p id="setupGroupNote" role="status"></p>
+      <p id="setupError" role="alert"></p>
+      <div class="group-setup-actions">
+        <button type="submit" class="btn primary" id="confirmGroup">Показать моё расписание</button>
+        <button type="button" id="setupBack" class="text-link" data-page="home">Позже</button>
+      </div>
+    </form>
+    <div class="group-setup-art" aria-hidden="true">
+      <img src="./assets/penguins.webp" alt="" width="840" height="670" decoding="async">
+    </div>
+  </div>
+</section>
+
+<section id="page-home" class="page">
+  <div class="home-heading"><h1>Сегодня</h1><p id="homeContext"></p><p class="schedule-freshness" id="homeFreshness" hidden></p></div>
+  <section id="homeHero" class="home-next" aria-label="Ближайшее занятие"></section>
+  <div id="homeContent" class="home-content">
+    <section class="home-today" id="homeTodayPanel"><div class="home-section-heading"><h2>Занятия сегодня <span id="homeTodayCount" hidden></span></h2><button class="btn small ghost" data-page="schedule">Расписание ↗</button></div><div id="homeTodayTimeline"></div></section>
+    <section id="homeTasksPanel" class="home-tasks" hidden><div class="home-section-heading"><h2>Ближайшие сроки</h2><button class="btn small ghost" data-page="homework">Все задачи ↗</button></div><div id="homeDeadlines"></div></section>
+  </div>
+</section>
 
 <section id="page-schedule" class="page">
-<div class="hero-head schedule-heading"><h1>Расписание</h1><span id="scheduleGroupLabel" class="muted"></span></div>
+<div class="hero-head schedule-heading">
+  <h1>Расписание</h1>
+  <div class="schedule-heading-context"><button type="button" id="scheduleGroupLabel" class="text-link" data-action="choose-group"></button><p class="schedule-freshness" id="scheduleFreshness" hidden></p></div>
+</div>
+<section id="scheduleUnavailable" class="schedule-unavailable" aria-live="polite" hidden></section>
 <section id="scheduleNextLesson" class="schedule-lead" aria-label="Ближайшее занятие" hidden></section>
 <div class="schedule-shortcuts">
   <button id="scheduleToday" class="btn" data-action="schedule-today" aria-pressed="false">Сегодня</button>
@@ -85,7 +119,7 @@
 <div id="scheduleRoot" class="schedule-root" aria-live="polite"><div id="desktopSchedule" class="desktop-schedule"></div><div id="mobileSchedule" class="mobile-schedule"></div></div>
 <section class="health schedule-sources" aria-labelledby="dataHealthTitle">
   <div class="schedule-source-header">
-    <div><h2 id="dataHealthTitle">Документы ИМО</h2><p id="dataHealthText"></p><p id="scheduleSourceChecked"></p><p class="source-delay" id="scheduleSourceDelay" hidden>Сверка расписания задерживается.</p></div>
+    <div><h2 id="dataHealthTitle">Документы ИМО</h2><p id="dataHealthText"></p></div>
     <a id="sourceLink" class="btn small ghost" href="#" target="_blank" rel="noopener noreferrer">Расписание на сайте ИМО ↗</a>
   </div>
   <ul id="scheduleVerifiedDocuments"></ul>

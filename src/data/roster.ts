@@ -1,4 +1,5 @@
-import type { Course, ProgramCode, Stream } from '../core/types.js';
+import type { Course, ProgramCode, Stream, UserProfile } from '../core/types.js';
+import { PROGRAMS } from './catalog.js';
 
 const LD_ROSTER: Record<Course, { A: number[]; B: number[] }> = {
   1: { A: [101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122], B: [123,124,125,126,127,128,129,130,131,132,133,134,135] },
@@ -25,6 +26,14 @@ export function groupsFor(program: ProgramCode, course: Course): string[] {
     return [];
   }
   return [];
+}
+
+export function profileFromScheduleLink(saved: UserProfile, params: URLSearchParams): UserProfile {
+  const program = PROGRAMS.find(item => item.code === params.get('program'))?.code ?? saved.program;
+  const course = PROGRAMS.find(item => item.code === program)?.scheduleCourses.find(item => item === Number(params.get('course'))) ?? saved.course;
+  const groupParam = params.get('group')?.trim().toLocaleUpperCase('ru-RU');
+  if (groupParam && groupsFor(program, course).includes(groupParam)) return { program, course, group: groupParam };
+  return { program, course, group: program === saved.program && course === saved.course ? saved.group : '' };
 }
 
 export function streamForGroup(program: ProgramCode, group: string): Stream {

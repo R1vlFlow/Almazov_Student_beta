@@ -25,10 +25,12 @@ import {appearancePickerMarkup} from './ui/profileAppearance.js';
 import {lessonDetailMarkup,lessonDetailActions,lessonKind,topicDetailMarkup} from './ui/lessonDetail.js';
 import {matchCourseAddresses,groupAddressPlaces} from './core/courseAddresses.js';
 import {expandPracticeCycles,hasImportedPracticeOverlap} from './core/practiceCycles.js';
-import type {Course,EventStatus,ProgramCode,ScheduleEvent,ScheduleWeeklyBlock,Task,UserProfile} from './core/types.js';
+import type {Course,EventStatus,LoadStatus,ProgramCode,ScheduleDocument,ScheduleEvent,ScheduleLoadResult,ScheduleWeeklyBlock,Task,UserProfile} from './core/types.js';
 import {PROGRAMS,STUDENT_PAGE,sourceFor,sourcesFor} from './data/catalog.js';
 import {ALMAZOV_ADDRESSES} from './data/addresses.js';
-import {groupsFor,streamForGroup} from './data/roster.js';
+import {groupsFor,profileFromScheduleLink,streamForGroup} from './data/roster.js';
+import {oldestVerification,scheduleViewStatus} from './core/scheduleStatus.js';
+import {scheduleEmptyMarkup} from './ui/scheduleStatus.js';
 import {mondayOf,weekDates,formatDateRu,longDateRu,sameDay,addDays,todayISO,shiftCalendarPeriod} from './core/date.js';
 import {eventAppliesToGroup,filterEvents} from './core/filter.js';
 import {loadSchedule,clearScheduleMemory} from './services/scheduleService.js';
@@ -51,15 +53,17 @@ const STATUS_LABEL:Record<EventStatus,string>={planned:'Запланирован
 const VIEW_LABEL={day:'День',workweek:'Рабочая неделя',week:'Неделя',month:'Месяц',agenda:'Agenda',list:'Список'} as const;
 type ViewMode=keyof typeof VIEW_LABEL;
 type ScheduleMode='regular'|'kug'|'combined';
-const DEFAULT_PROFILE:UserProfile={program:'31.05.01',course:1,group:'123'};
 interface KugSource {program?:string;course:string|number;title:string;url:string;periods:number;status:string}
 interface KugPeriod {program?:string;course:string|number;kind:string;label:string;start:string;end:string;semester?:number;sourceUrl?:string}
 interface KugPayload {generatedAt?:string;sources:KugSource[];periods:KugPeriod[]}
 const personalization=readPersonalization();
-const initial=readInitialProfile();
+const linkedProfile=profileFromScheduleLink(personalization.academicProfile,new URLSearchParams(location.search));
+const initial=personalization.academicProfileConfirmed?linkedProfile:{...personalization.academicProfile};
 let reloadSequence=0;
 let loadedScheduleGroup='';
-let currentScheduleDocuments:import('./core/types.js').ScheduleDocument[]=[];
+let currentScheduleDocuments:ScheduleDocument[]=[];
+let currentScheduleIssues:string[]=[];
+let scheduleLoadedAt:string|undefined;
 let lastScheduleLead='';
 const observedSnapshotGroups=new WeakMap<object,Set<string>>();
 let profileGradientDraft='',scheduleGradientDraft='',scheduleColorDraft='#4059c7',schedulePaletteMode:AccentStyle='solid';
@@ -115,8 +119,8 @@ function renderPreparationChecklist(){
 }
 function renderTomorrow(){
  renderChangeIndicators();preparationDate=addDays(todayISO(STUDY_TIME_ZONE),1);
- $('preparationContext').textContent=`${longDateRu(preparationDate)} · группа ${state.profile.group} · МСК`;
- const result=preparationMarkup({profile:state.profile,date:preparationDate,timeZone:state.timezone,events:state.status==='loading'?[]:getPreparedEvents(state.homePersonal),tasks:readTasks(),materials:getResourceItems(),status:state.status,changeBadge:event=>lessonChangeBadge(event,currentLessonChanges)});
+ $('preparationContext').textContent=[longDateRu(preparationDate),state.profile.group?`группа ${state.profile.group}`:'','МСК'].filter(Boolean).join(' · ');
+ const result=preparationMarkup({profile:state.profile,date:preparationDate,timeZone:state.timezone,events:state.status==='loading'?[]:getPreparedEvents(state.homePersonal),tasks:readTasks(),materials:getResourceItems(),status:state.status,availability:scheduleView(),changeBadge:event=>lessonChangeBadge(event,currentLessonChanges)});
  $('preparationContent').innerHTML=result.html;
  $('preparationTasks').innerHTML=result.tasksHtml;
  renderPreparationChecklist();renderChangeIndicators();
@@ -125,7 +129,7 @@ function renderTomorrow(){
 function refreshTaskViews(){state.tasks=readTasks();renderChangeIndicators();if(state.page==='homework')renderTasks();if(state.page==='tomorrow')renderTomorrow();if(state.page==='home')renderHome();if(state.page==='schedule')renderSchedule();}
 function editTask(id:string){const task=readTasks().find(t=>t.id===id);if(!task){toast('Задание не найдено','error');return;}openTask(task.subject,task.due??'',task);}
 
-const state={profile:initial,week:mondayOf(todayISO(STUDY_TIME_ZONE)),focusDate:todayISO(STUDY_TIME_ZONE),events:[] as CalendarEvent[],official:[] as ScheduleEvent[],weeklyBlocks:[] as ScheduleWeeklyBlock[],importedPractices:[] as ImportedPractice[],importedPracticeCount:0,practiceImportDraft:[] as ImportedPractice[],practiceImportGroup:'',coverage:null as NonNullable<import('./core/types.js').ScheduleLoadResult['coverage']>|null,personal:[] as PersonalEvent[],status:'loading' as string,message:'Подготавливаем расписание…',search:'',type:'all',statusFilter:'all',categoryFilter:'all',page:'tomorrow',tasks:readTasks(),theme:themeMode(),faqQuery:'',faqCategory:'Все',view:'week' as ViewMode,scheduleMode:'regular' as ScheduleMode,timezone:userTimeZone(),double1:personalization.double1,double2:personalization.double2,taskSearch:'',taskFilterStatus:'all',taskFilterSubject:'all',resourceSearch:'',resourceSubject:'all',resourceCategory:'all',resourceType:'all',personalization,avatarPresetDraft:personalization.avatarPreset,avatarDataDraft:personalization.avatarDataUrl,fileMaterials:[] as FileMaterial[],homePersonal:[] as PersonalEvent[],editingId:'',draft:false,undo:null as null|{id:string;before:EventInput;scope:'single'|'series'|'following';kind:'update'|'delete'},ticketList:[] as SupportTicket[],ticketSelected:'',supportStatus:'idle' as 'loading'|'ready'|'error',kugData:null as KugPayload|null,kugStatus:'loading' as 'loading'|'ready'|'error'};
+const state={profile:initial,week:mondayOf(todayISO(STUDY_TIME_ZONE)),focusDate:todayISO(STUDY_TIME_ZONE),events:[] as CalendarEvent[],official:[] as ScheduleEvent[],weeklyBlocks:[] as ScheduleWeeklyBlock[],importedPractices:[] as ImportedPractice[],importedPracticeCount:0,practiceImportDraft:[] as ImportedPractice[],practiceImportGroup:'',coverage:null as NonNullable<import('./core/types.js').ScheduleLoadResult['coverage']>|null,personal:[] as PersonalEvent[],status:'loading' as LoadStatus,message:'Подготавливаем расписание…',search:'',type:'all',statusFilter:'all',categoryFilter:'all',page:'tomorrow',tasks:readTasks(),theme:themeMode(),faqQuery:'',faqCategory:'Все',view:'week' as ViewMode,scheduleMode:'regular' as ScheduleMode,timezone:userTimeZone(),double1:personalization.double1,double2:personalization.double2,taskSearch:'',taskFilterStatus:'all',taskFilterSubject:'all',resourceSearch:'',resourceSubject:'all',resourceCategory:'all',resourceType:'all',personalization,avatarPresetDraft:personalization.avatarPreset,avatarDataDraft:personalization.avatarDataUrl,fileMaterials:[] as FileMaterial[],homePersonal:[] as PersonalEvent[],editingId:'',draft:false,undo:null as null|{id:string;before:EventInput;scope:'single'|'series'|'following';kind:'update'|'delete'},ticketList:[] as SupportTicket[],ticketSelected:'',supportStatus:'idle' as 'loading'|'ready'|'error',kugData:null as KugPayload|null,kugStatus:'loading' as 'loading'|'ready'|'error'};
 
 function $(id:string){const el=document.getElementById(id);if(!el)throw new Error(`Missing #${id}`);return el;}
 function esc(v:string){return String(v).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#039;','"':'&quot;'}[c]!));}
@@ -133,9 +137,47 @@ function canImportPracticeSchedule(){return state.profile.course>=4;}
 function practiceImportPreferenceKey(){return `almazov.practice-import-enabled:${state.profile.program}:${state.profile.course}:${state.profile.group}`;}
 function importsPracticeSchedule(){return canImportPracticeSchedule()&&state.importedPracticeCount>0&&localStorage.getItem(practiceImportPreferenceKey())!=='false';}
 function groupOptions(program:ProgramCode,course:Course){const groups=groupsFor(program,course);return groups.length?groups:[''];}
+function chooseGroupValue():UserProfile{
+ const program=($('setupProgram') as HTMLSelectElement).value as ProgramCode;
+ const course=Number(($('setupCourse') as HTMLSelectElement).value) as Course;
+ const group=($('setupGroup') as HTMLSelectElement).value;
+ return {program,course,group};
+}
+function renderGroupSetup(profile:UserProfile){
+ const program=$('setupProgram') as HTMLSelectElement;
+ const course=$('setupCourse') as HTMLSelectElement;
+ program.replaceChildren(...PROGRAMS.map(item=>new Option(item.title,item.code)));
+ program.value=profile.program;
+ course.replaceChildren(...PROGRAMS.find(item=>item.code===profile.program)!.scheduleCourses.map(value=>new Option(`${value} курс`,String(value))));
+ course.value=String(profile.course);
+ $('setupError').textContent='';
+ renderSetupGroups(profile.group);
+}
+function renderSetupGroups(selected=''){
+ const {program,course}=chooseGroupValue();
+ const offered=groupsFor(program,course);
+ if(selected&&program===state.profile.program&&course===state.profile.course&&selected===state.profile.group&&!offered.includes(selected))offered.push(selected);
+ const select=$('setupGroup') as HTMLSelectElement;
+ select.replaceChildren(new Option(offered.length?'Выберите группу':'Группы пока не опубликованы',''),...offered.map(group=>new Option(group,group)));
+ select.value=offered.includes(selected)?selected:'';
+ select.disabled=offered.length===0;
+ $('setupGroupNote').textContent=offered.length?'':'Группы для этого курса пока не опубликованы. Можно открыть страницу курса без группы.';
+ const confirm=$('confirmGroup') as HTMLButtonElement;
+ confirm.disabled=offered.length>0&&!select.value;
+ confirm.textContent=offered.length?'Показать моё расписание':'Открыть страницу курса';
+ refreshControls($('groupSetupForm'));
+}
 function ensureCurrentGroupOption(id:string){const select=document.getElementById(id) as HTMLSelectElement|null;if(!select||!state.profile.group)return;if(!Array.from(select.options).some(option=>option.value===state.profile.group))select.add(new Option(state.profile.group,state.profile.group));select.value=state.profile.group;}
-function ensureProfile(){const groups=groupsFor(state.profile.program,state.profile.course);if(!state.profile.group&&groups.length)state.profile.group=groups[0]!;}
-function readInitialProfile():UserProfile{try{const params=new URLSearchParams(location.search);const raw=JSON.parse(localStorage.getItem('almazov.profile')??'null') as Record<string,unknown>|null;const stored=raw&&typeof raw==='object'?raw:{};const centralized=readPersonalization().academicProfile;const programValue=params.get('program')??String(stored.program??centralized.program??'');const courseValue=params.get('course')??String(stored.course??centralized.course??'');const groupValue=params.get('group')??String(stored.group??centralized.group??'');const program=PROGRAMS.some(x=>x.code===programValue)?programValue as ProgramCode:DEFAULT_PROFILE.program;const n=Number(courseValue);const course=Number.isInteger(n)&&n>=1&&n<=6?n as Course:DEFAULT_PROFILE.course;return{program,course,group:String(groupValue)};}catch{return {...DEFAULT_PROFILE};}}
+function needsGroup(){return !state.profile.group&&(!state.personalization.academicProfileConfirmed||groupsFor(state.profile.program,state.profile.course).length>0);}
+function selectedGroupCoverage(){
+ const {group,program}=state.profile;
+ const stream=streamForGroup(program,group);
+ return state.coverage?.streams?.[stream??'']?.groups?.[group]??state.coverage?.groups?.[group];
+}
+function scheduleView(){
+ const status=state.status==='live'&&selectedGroupCoverage()?.status==='partial'?'partial':state.status;
+ return scheduleViewStatus(needsGroup(),status,currentScheduleIssues);
+}
 function startOfWeek(d:string){return mondayOf(d);}
 function weekdayIndex(d:string){const day=new Date(`${d}T12:00:00Z`).getUTCDay();return (day+6)%7;}
 function weekdayLabel(d:string){return DAYS[weekdayIndex(d)]??'—';}
@@ -151,6 +193,7 @@ function localMidnightUtc(date:string){return localDateTimeToUtc(`${date}T00:00`
 let preparedSemester:{scope:string;official:ScheduleEvent[];cycles:ScheduleWeeklyBlock[];imports:ImportedPractice[]|null;events:CalendarEvent[]}|undefined;
 function getPreparedEvents(personalEvents:PersonalEvent[]=state.personal):CalendarEvent[]{
   const {profile,official,weeklyBlocks:cycles,timezone}=state;
+  if(needsGroup())return personalEvents.map(calendarPersonal);
   const teachers=state.personalization.subjectTeachers;
   const imports=importsPracticeSchedule()?state.importedPractices:null;
   const scope=JSON.stringify([profile.program,profile.course,profile.group,timezone,teachers]);
@@ -190,16 +233,25 @@ async function reloadEvents(periodOnly=false){
   if(!reuseSchedule){
     loadedScheduleGroup='';
     currentScheduleDocuments=[];
+    currentScheduleIssues=[];
+    scheduleLoadedAt=undefined;
     state.status='loading';state.message='Загружаем расписание и личные события…';
-    renderShell();if(state.page==='schedule')renderSchedule();
+    renderShell();
+    if(state.page==='schedule')renderSchedule();
+    if(state.page==='home')renderHome();
+    if(state.page==='tomorrow')renderTomorrow();
     try{
-      const result=await loadSchedule(requested.program,requested.course);
+      const result:ScheduleLoadResult=needsGroup()
+        ?{status:'unavailable',events:[],issues:[],message:''}
+        :await loadSchedule(requested.program,requested.course);
       if(sequence!==reloadSequence)return;
       state.official=Array.isArray(result.events)?result.events:[];
       state.weeklyBlocks=Array.isArray(result.weeklyBlocks)?result.weeklyBlocks:[];
       currentScheduleDocuments=result.sourceDocuments??[];
+      currentScheduleIssues=result.issues;
       state.coverage=result.coverage??null;
       state.status=result.status;
+      if(['live','cache','partial'].includes(result.status))scheduleLoadedAt=new Date().toISOString();
       state.message=result.message||'Расписание загружено.';
       const scope=historyProfileKey(historyProfile()),observed=observedSnapshotGroups.get(result)??new Set<string>();
       if(!observed.has(scope)){
@@ -225,7 +277,7 @@ async function reloadEvents(periodOnly=false){
   }
   if(!reuseSchedule){
     try{
-      const rows=requested.course>=4
+      const rows=requested.course>=4&&requested.group
         ?await listImportedPractices(requested.program,requested.course,requested.group,'0001-01-01','9999-12-31')
         :[];
       if(sequence!==reloadSequence)return;
@@ -247,10 +299,13 @@ async function reloadEvents(periodOnly=false){
 }
 export async function boot(){$('notificationSettingsMount').innerHTML=notificationSettingsMarkup();initNotificationSettings({source:()=>({profile:state.profile,timeZone:state.timezone,events:getPreparedEvents([]),tasks:readTasks(),changes:readGroupHistory(historyProfile())?.batches??[],scheduleReady:!['loading','error','unavailable'].includes(state.status)}),open:target=>{if(target.page==='schedule'&&target.date){state.focusDate=target.date;state.week=mondayOf(target.date);state.view='day';}nav(target.page);if(target.page==='homework'&&target.taskId){const task=readTasks().find(t=>t.id===target.taskId&&taskMatchesProfile(t,state.profile));if(task)openTask('','',task);}},inApp:message=>toast(message.title+' · '+message.body,'success',true)});bindPersonalBackup();initSubjectCombobox();initFirstYearGuide({open:openModal,refresh:refreshControls});initCampusRoutes({open:openModal,refresh:refreshControls});initAddressPhotos(openModal);
  try{const saved=JSON.parse(sessionStorage.getItem('almazov.calendar-position')||'null');if(saved&&saved.profile===JSON.stringify(state.profile)&&Object.hasOwn(VIEW_LABEL,saved.view)&&/^\d{4}-\d{2}-\d{2}$/.test(saved.date)&&Number.isFinite(Date.parse(saved.date))){state.view=saved.view;state.focusDate=saved.date;state.week=mondayOf(saved.date);}}catch{}
-await ensureScheduleCacheVersion(document.documentElement.dataset.buildId??'dev');initTheme();loadAppearance();applyAppearance();ensureProfile();enhanceControls();renderShell();bind();render();const params=new URLSearchParams(location.search);
+await ensureScheduleCacheVersion(document.documentElement.dataset.buildId??'dev');initTheme();loadAppearance();applyAppearance();enhanceControls();renderShell();bind();render();const params=new URLSearchParams(location.search);
 const requestedPage=params.get('page')??(params.has('program')||params.has('course')||params.has('group')?'schedule':'tomorrow');
-if(requestedPage==='kug'||document.getElementById(`page-${requestedPage}`)?.classList.contains('page'))nav(requestedPage);
-else void refreshUploadedMaterials();window.dispatchEvent(new Event('app:shell-ready'));void loadKugData();void loadAssessments();await reloadEvents();window.dispatchEvent(new Event('app:ready'));window.setInterval(()=>{if(state.page==='home')renderHome();if(state.page==='schedule')renderScheduleLead();if(state.page==='tomorrow'&&preparationDate!==addDays(todayISO(STUDY_TIME_ZONE),1)){renderTomorrow();void refreshHomePersonal();}},30000);startScheduleRefresh();}
+if(!state.personalization.academicProfileConfirmed)nav('setup',linkedProfile);
+else if(requestedPage==='kug'||document.getElementById(`page-${requestedPage}`)?.classList.contains('page'))nav(requestedPage);
+else void refreshUploadedMaterials();
+window.dispatchEvent(new CustomEvent('app:shell-ready',{detail:{existingProfile:state.personalization.academicProfileConfirmed}}));
+void loadKugData();void loadAssessments();await reloadEvents();window.dispatchEvent(new Event('app:ready'));window.setInterval(()=>{if(state.page==='home')renderHome();if(state.page==='schedule'){renderScheduleLead();renderScheduleFreshness();}if(state.page==='tomorrow'&&preparationDate!==addDays(todayISO(STUDY_TIME_ZONE),1)){renderTomorrow();void refreshHomePersonal();}},30000);startScheduleRefresh();}
 function startScheduleRefresh(){
   const interval=40*60*1000;let lastRefresh=Date.now(),refreshing=false;
   const refresh=async()=>{
@@ -271,18 +326,27 @@ function startScheduleRefresh(){
 }
 
 function render(){renderShell();renderProfileOptions();if(state.page==='schedule')renderSchedule();if(state.page==='homework')renderTasks();if(state.page==='faculties')renderFaculties();if(state.page==='resources')renderResources();if(state.page==='faq')renderFaq(state.faqQuery);if(state.page==='home')renderHome();if(state.page==='settings')renderSettings();if(state.page==='profilePage')renderProfilePage();if(state.page==='tomorrow')renderTomorrow();renderChangeIndicators();refreshControls();}
-function nav(page:string){
+function nav(page:string,setupProfile=state.profile){
   if(page==='changes')page='schedule';
   const openKug=page==='kug';if(openKug)page='resources';
   const destination=document.getElementById(`page-${page}`);
   if(!destination?.classList.contains('page')){toast('Этот раздел недоступен. Обновите приложение и повторите попытку.','error');return;}
+  const previous=state.page;
   closeAllModals();state.page=page;
+  document.body.classList.toggle('choosing-group',page==='setup');
   document.querySelectorAll<HTMLElement>('.page').forEach(p=>p.classList.toggle('active',p===destination));
   document.querySelectorAll<HTMLElement>('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
   $('pageTitle').textContent={home:'Главная',tomorrow:'Подготовиться к завтра',schedule:'Расписание',homework:'Задачи',resources:'Материалы',addresses:'Адреса',faculties:'Факультеты',faq:'FAQ',support:'Поддержка',settings:'Настройки',profilePage:'Профиль'}[page]??'Almazov';
   document.body.classList.remove('menu-open');
+  if(page==='setup'){
+    const back=$('setupBack');
+    back.dataset.page=state.personalization.academicProfileConfirmed&&previous!=='setup'?previous:'home';
+    back.textContent=state.personalization.academicProfileConfirmed?'Отмена':'Позже';
+    renderGroupSetup(setupProfile);
+    $('groupSetupTitle').focus({preventScroll:true});
+  }
   if(document.documentElement.dataset.viewportLayout&&document.documentElement.dataset.viewportLayout!=='single')$('main').scrollTo({top:0,behavior:'instant'});else window.scrollTo({top:0,behavior:'instant'});
-  if(page==='faculties')renderFaculties();if(page==='schedule')renderSchedule();if(page==='homework')renderTasks();if(page==='faq')renderFaq(state.faqQuery);if(page==='home'){renderHome();void refreshHomePersonal();}if(page==='tomorrow'){renderTomorrow();void refreshHomePersonal();void refreshUploadedMaterials();}if(page==='resources'){renderResources();void refreshUploadedMaterials();}if(page==='addresses')renderAddresses();if(page==='settings')renderSettings();if(page==='profilePage')renderProfilePage();if(openKug){($('resourcesKug') as HTMLDetailsElement).open=true;renderKug();$('resourcesKug').scrollIntoView({block:'start'});}refreshControls();
+  if(page==='faculties')renderFaculties();if(page==='schedule'){renderProfileOptions();renderSchedule();}if(page==='homework')renderTasks();if(page==='faq')renderFaq(state.faqQuery);if(page==='home'){renderHome();void refreshHomePersonal();}if(page==='tomorrow'){renderTomorrow();void refreshHomePersonal();void refreshUploadedMaterials();}if(page==='resources'){renderResources();void refreshUploadedMaterials();}if(page==='addresses')renderAddresses();if(page==='settings')renderSettings();if(page==='profilePage')renderProfilePage();if(openKug){($('resourcesKug') as HTMLDetailsElement).open=true;renderKug();$('resourcesKug').scrollIntoView({block:'start'});}refreshControls();
 }
 function renderShell(){document.querySelectorAll<HTMLElement>('[data-ui-icon]').forEach(node=>{if(!node.querySelector('svg'))node.innerHTML=icon(node.dataset.uiIcon??'profile');});state.personalization=readPersonalization();$('profileName').setAttribute('translate',state.personalization.displayName?'no':'yes');$('profileName').textContent=state.personalization.displayName||'Мой профиль';$('profileMeta').textContent='Имя, фото и оформление';applyAppearance();document.querySelectorAll<HTMLElement>('.avatar:not(#avatarPreview)').forEach(a=>{a.innerHTML=state.personalization.avatarDataUrl?'':avatarIcon(normalizeAvatarPreset(state.personalization.avatarPreset));a.style.backgroundImage=state.personalization.avatarDataUrl?`url("${state.personalization.avatarDataUrl}")`:'';a.style.backgroundSize='cover';a.style.backgroundPosition='center';});if(state.page==='settings')renderScheduleUpdateSettings();}
 function calendarPersonal(e:PersonalEvent):CalendarEvent{return{id:e.id,kind:'personal',title:e.title,description:e.description??'',category:e.category,status:e.status,startAt:e.startAt,endAt:e.endAt,timeZone:e.timeZone,allDay:e.allDay,location:e.location??'',meetingUrl:e.meetingUrl,attendees:e.attendees,recurrence:e.recurrence,seriesId:e.seriesId,readOnly:false};}
@@ -321,16 +385,20 @@ function renderScheduleLead(){
 }
 function renderHome(){
  const today=todayISO(STUDY_TIME_ZONE),now=Date.now();
+ const availability=scheduleView();
+ renderScheduleFreshness();
  state.tasks=readTasks().filter(t=>taskMatchesProfile(t,state.profile));
- const events=getPreparedEvents(state.homePersonal).sort((a,b)=>a.startAt.localeCompare(b.startAt));
+ const events=(availability==='loading'?state.homePersonal.map(calendarPersonal):getPreparedEvents(state.homePersonal)).sort((a,b)=>a.startAt.localeCompare(b.startAt));
  const todayEvents=events.filter(e=>calendarEventDate(e,state.timezone)<=today&&calendarEventDate(e,state.timezone,'end')>=today);
  const active=todayEvents.find(e=>e.kind==='schedule'&&Date.parse(e.startAt)<=now&&Date.parse(e.endAt)>now);
  const next=events.find(e=>e.kind==='schedule'&&Date.parse(e.startAt)>now),focus=active??next;
- $('homeContext').textContent=`${longDateRu(today)} · ${state.profile.course} курс · группа ${state.profile.group}`;
- const saved=state.status==='cache'||state.status==='partial';$('homeDataNotice').hidden=!saved;$('homeDataNotice').textContent=state.status==='cache'?'Показано сохранённое расписание.':'Источник содержит неполное расписание.';
- $('homeHero').innerHTML=focus?`<div class="home-next-heading"><span>${active?'Сейчас идёт':'Следующее занятие'}</span>${lessonTypeMarkup(focus)}</div><div class="home-next-content"><div class="home-next-main"><p class="home-next-time">${esc(calendarEventDate(focus,state.timezone)===today?'Сегодня':longDateRu(calendarEventDate(focus,state.timezone)))}<b>${esc(calendarEventTime(focus,state.timezone))}–${esc(calendarEventTime(focus,state.timezone,'end'))}</b></p><h2 data-public-text="catalogue-subject">${lessonNumberMarkup(focus)} ${esc(subjectDisplayName(eventSubject(focus)))}</h2>${lessonTopicMarkup(focus)}${focus.location?`<p class="home-next-place">${icon('pin')}<span><span translate="no" data-public-text="address">${esc(focus.location)}</span></span></p>`:''}</div><div class="home-next-action"><p class="home-next-countdown"><span>${active?'До конца':'До начала'}</span> <strong id="homeCountdownValue">${countdownLabel((active?Date.parse(focus.endAt):Date.parse(focus.startAt))-now)}</strong></p><button class="btn primary" data-open-event="${esc(focus.id)}">Открыть занятие</button></div></div>`:`<div class="home-next-empty"><span>Расписание</span><h2>Ближайших занятий нет</h2><button class="btn" data-page="schedule">Посмотреть расписание</button></div>`;
+ $('homeContext').textContent=[longDateRu(today),!needsGroup()?`${state.profile.course} курс`:'',state.profile.group?`группа ${state.profile.group}`:''].filter(Boolean).join(' · ');
+ const emptyMessage=scheduleEmptyMarkup(availability);
+ $('homeHero').innerHTML=focus?`<div class="home-next-heading"><span>${active?'Сейчас идёт':'Следующее занятие'}</span>${lessonTypeMarkup(focus)}</div><div class="home-next-content"><div class="home-next-main"><p class="home-next-time">${esc(calendarEventDate(focus,state.timezone)===today?'Сегодня':longDateRu(calendarEventDate(focus,state.timezone)))}<b>${esc(calendarEventTime(focus,state.timezone))}–${esc(calendarEventTime(focus,state.timezone,'end'))}</b></p><h2 data-public-text="catalogue-subject">${lessonNumberMarkup(focus)} ${esc(subjectDisplayName(eventSubject(focus)))}</h2>${lessonTopicMarkup(focus)}${focus.location?`<p class="home-next-place">${icon('pin')}<span><span translate="no" data-public-text="address">${esc(focus.location)}</span></span></p>`:''}</div><div class="home-next-action"><p class="home-next-countdown"><span>${active?'До конца':'До начала'}</span> <strong id="homeCountdownValue">${countdownLabel((active?Date.parse(focus.endAt):Date.parse(focus.startAt))-now)}</strong></p><button class="btn primary" data-open-event="${esc(focus.id)}">Открыть занятие</button></div></div>`:`<div class="home-next-empty schedule-empty-copy">${emptyMessage||`<span>Расписание</span><h2>Ближайших занятий нет</h2><button class="btn" data-page="schedule">Посмотреть расписание</button>`}</div>`;
+ $('homeTodayPanel').hidden=!todayEvents.length&&availability!=='live';
+ $('homeTodayCount').hidden=todayEvents.length===0;
  $('homeTodayCount').textContent=String(todayEvents.length);
- $('homeTodayTimeline').innerHTML=todayEvents.length?todayEvents.map(e=>`<button type="button" class="home-agenda-row ${Date.parse(e.endAt)<now?'is-past':''}" data-open-event="${esc(e.id)}"><span class="home-agenda-time">${e.allDay?'Весь день':esc(calendarEventTime(e,state.timezone))}<small>${e.allDay?'':esc(calendarEventTime(e,state.timezone,'end'))}</small></span><span class="home-agenda-subject"><b translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(subjectDisplayName(eventSubject(e)))}</b>${e.location?`<small><span translate="no" data-public-text="${e.kind==='schedule'?'address':'false'}" data-private-text="${e.kind==='personal'}">${esc(e.location)}</span></small>`:''}</span>${lessonTypeMarkup(e)}</button>`).join(''):'<p class="home-quiet">На сегодня занятий нет.</p>';
+ $('homeTodayTimeline').innerHTML=todayEvents.length?todayEvents.map(e=>`<button type="button" class="home-agenda-row ${Date.parse(e.endAt)<now?'is-past':''}" data-open-event="${esc(e.id)}"><span class="home-agenda-time">${e.allDay?'Весь день':esc(calendarEventTime(e,state.timezone))}<small>${e.allDay?'':esc(calendarEventTime(e,state.timezone,'end'))}</small></span><span class="home-agenda-subject"><b translate="no" data-public-text="${e.kind==='schedule'?'catalogue-subject':'false'}" data-private-text="${e.kind==='personal'}">${esc(subjectDisplayName(eventSubject(e)))}</b>${e.location?`<small><span translate="no" data-public-text="${e.kind==='schedule'?'address':'false'}" data-private-text="${e.kind==='personal'}">${esc(e.location)}</span></small>`:''}</span>${lessonTypeMarkup(e)}</button>`).join(''):`<p class="home-quiet">На сегодня занятий нет.</p>${next?`<button type="button" class="text-link" data-jump-date="${esc(calendarEventDate(next,state.timezone))}">Ближайший учебный день ↗</button>`:''}`;
  if(!importsPracticeSchedule())$('homeTodayTimeline').insertAdjacentHTML('beforeend',renderWeeklyBlocks(visibleWeeklyBlocks(today,today)));
  const dueTasks=state.tasks.filter(t=>!taskIsDone(t)&&taskDueAt(t,state.timezone)!==null&&taskDueAt(t,state.timezone)!<=now+7*86400000).sort((a,b)=>taskDueAt(a,state.timezone)!-taskDueAt(b,state.timezone)!).slice(0,3);
  $('homeTasksPanel').hidden=!dueTasks.length;$('homeContent').dataset.hasTasks=String(!!dueTasks.length);
@@ -365,6 +433,17 @@ let scheduleTaskCounts=new Map<string,number>();
 function renderSchedule(){
  renderChangeIndicators();
  try{sessionStorage.setItem('almazov.calendar-position',JSON.stringify({profile:JSON.stringify(state.profile),view:state.view,date:state.focusDate}));}catch{}
+ const availability=scheduleView();
+ const groupRequired=availability==='choose-group';
+ $('page-schedule').dataset.groupRequired=String(groupRequired);
+ $('page-schedule').dataset.scheduleUnavailable='false';
+ $('scheduleGroupLabel').textContent=state.profile.group?`Группа ${state.profile.group}`:`${state.profile.course} курс`;
+ $('scheduleGroupLabel').hidden=groupRequired;
+ renderScheduleFreshness();
+ const unavailable=$('scheduleUnavailable');
+ unavailable.hidden=!groupRequired&&(state.scheduleMode==='kug'||(availability!=='failed'&&availability!=='unpublished'));
+ unavailable.innerHTML=unavailable.hidden?'':scheduleEmptyMarkup(availability);
+ if(groupRequired){state.events=[];return;}
 
   state.tasks=readTasks();
   scheduleTaskCounts=new Map();
@@ -384,8 +463,8 @@ function renderSchedule(){
   nextAssessment.hidden=!sessionHtml;
   if(nextAssessment.innerHTML!==sessionHtml)nextAssessment.innerHTML=sessionHtml;
   const weeklyBlocks=state.scheduleMode==='kug'?[]:visibleWeeklyBlocks(range.from,range.to);
+  $('page-schedule').dataset.scheduleUnavailable=String(!unavailable.hidden&&!events.length&&!weeklyBlocks.length);
   renderScheduleLead();
-  $('scheduleGroupLabel').textContent=state.profile.group?`Группа ${state.profile.group}`:'';
   $('scheduleFiltersActive').hidden=!state.search&&state.type==='all'&&state.statusFilter==='all'&&state.categoryFilter==='all';
   const notices=state.official.filter(e=>e.sourceNotice&&e.group===state.profile.group&&e.date>=range.from&&e.date<=range.to);
   document.getElementById('officialSourceNotice')?.remove();
@@ -443,7 +522,7 @@ function renderSchedule(){
     calendar.innerHTML=importNote+weekBlocksHtml+html;
   }
   const stream=streamForGroup(state.profile.program,state.profile.group);
-  const selectedCoverage=state.coverage?.streams?.[stream??'']?.groups?.[state.profile.group]??state.coverage?.groups?.[state.profile.group];
+  const selectedCoverage=selectedGroupCoverage();
   const groupCoverage=selectedCoverage?.status==='partial'?`Для группы ${state.profile.group} данные частичные.`:'';
   const sourceStatus=state.status==='cache'?'Показано сохранённое расписание.':
     state.status==='loading'?'Загрузка…':state.status==='live'?groupCoverage:[state.message,groupCoverage].filter(Boolean).join(' ');
@@ -453,24 +532,17 @@ function renderSchedule(){
   const viewedDocuments=groupDocuments.filter(document=>viewedSources.has(document.url));
   const documents=viewedDocuments.length?viewedDocuments:groupDocuments;
   const checkedMarkup=(checkedAt:string)=>`<span>Сверено с ИМО</span> · <time datetime="${esc(checkedAt)}">${esc(formatInstant(checkedAt,STUDY_TIME_ZONE))}</time> <span>МСК</span>`;
-  const verificationInterval=2*60*60*1000;
-  $('scheduleSourceDelay').hidden=!documents.some(document=>Date.now()-Date.parse(document.checkedAt)>verificationInterval);
-  const firstChecked=documents[0]?.checkedAt;
-  const sharedCheck=firstChecked&&documents.every(document=>Math.floor(Date.parse(document.checkedAt)/60000)===Math.floor(Date.parse(firstChecked)/60000));
-  $('scheduleSourceChecked').innerHTML=sharedCheck?checkedMarkup(firstChecked):'';
+  const groupCheck=oldestVerification(currentScheduleDocuments,stream);
+  const sharedCheck=groupCheck&&documents.every(document=>Math.floor(Date.parse(document.checkedAt)/60000)===Math.floor(Date.parse(groupCheck)/60000));
   $('scheduleVerifiedDocuments').innerHTML=documents.map(document=>
     `<li><a href="${esc(document.url)}" target="_blank" rel="noopener noreferrer">${esc(document.title)} ↗</a>
     ${sharedCheck?'':`<small>${checkedMarkup(document.checkedAt)}</small>`}</li>`
   ).join('');
   ($('sourceLink') as HTMLAnchorElement).href=STUDENT_PAGE;
   if(state.scheduleMode==='kug'){const el=document.getElementById('emptyState');el?.remove();return;}
-  if(state.status!=='loading'&&events.length===0&&weeklyBlocks.length===0){
-    const failed=state.status==='error'||state.status==='unavailable';
-    const el=document.createElement('div');el.id='emptyState';el.className='empty-state card';el.setAttribute('role',failed?'alert':'status');
-    const healthMessage=state.message.toLocaleLowerCase('ru');const unpublished=state.status==='unavailable'&&(healthMessage.includes('нет опубликован')||healthMessage.includes('не опублик'));
-    el.innerHTML=failed
-      ?`<div class="empty-icon">!</div><h3>${unpublished?'Нет опубликованных данных':'Не удалось получить расписание'}</h3><p>${esc(state.message||'Источник временно недоступен.')}</p><div class="empty-actions">${unpublished?'': '<button class="btn primary" data-action="refresh-data">Повторить загрузку</button>'}<a class="btn" href="${sourceFor(state.profile.program,state.profile.course)}" target="_blank" rel="noopener noreferrer">Официальный источник ↗</a></div>`
-      :`<div class="empty-icon">∅</div><h3>В этом периоде нет событий</h3><p>Проверьте фильтры или создайте личное событие.</p><div class="empty-actions"><button class="btn primary" data-action="new-event">Создать событие</button><a class="btn" href="${sourceFor(state.profile.program,state.profile.course)}" target="_blank" rel="noopener noreferrer">Официальный источник ↗</a></div>`;
+  if(unavailable.hidden&&availability!=='loading'&&events.length===0&&weeklyBlocks.length===0){
+    const el=document.createElement('div');el.id='emptyState';el.className='empty-state card';el.setAttribute('role','status');
+    el.innerHTML=scheduleEmptyMarkup(availability)||'<h3>В этом периоде нет событий</h3><p>Проверьте фильтры или создайте личное событие.</p><div class="empty-actions"><button class="btn primary" data-action="new-event">Создать событие</button></div>';
     $('scheduleRoot').appendChild(el);
   }
 }
@@ -716,16 +788,39 @@ async function loadKugData(){
 }
 function renderFaq(filter=''){const q=filter.trim().toLowerCase();const items=FAQ.filter(x=>(state.faqCategory==='Все'||x.category===state.faqCategory)&&(`${x.question} ${x.answer} ${translateText(x.question)} ${translateText(x.answer)}`).toLowerCase().includes(q));$('faqCategories').innerHTML=['Все',...Array.from(new Set(FAQ.map(x=>x.category)))].map(c=>`<button class="chip-button ${c===state.faqCategory?'active':''}" data-faq-category="${esc(c)}">${esc(c)}</button>`).join('');$('faqPopular').innerHTML=FAQ.filter(x=>x.popular).slice(0,4).map(x=>`<button class="faq-popular" data-faq-open="${esc(x.id)}"><b>${esc(x.question)}</b><small>${esc(x.category)}</small></button>`).join('');$('faqList').innerHTML=items.length?items.map(x=>`<details id="faq-${esc(x.id)}"><summary>${esc(x.question)}<span>+</span></summary><p>${esc(x.answer)}</p></details>`).join(''):`<div class="empty-state compact card"><h3>Ничего не найдено</h3><p>Попробуйте изменить запрос или категорию.</p><a class="btn" href="https://t.me/R1vlFlow_GY" target="_blank" rel="noopener noreferrer">Написать в Telegram ↗</a></div>`;}
 function renderTeacherSettings(){const box=$('subjectTeacherSettings');if(!box)return;const subjects=Array.from(new Set(state.official.filter(e=>eventAppliesToGroup(e,{...state.profile,stream:streamForGroup(state.profile.program,state.profile.group)})).map(e=>e.subject))).sort((a,b)=>a.localeCompare(b,'ru'));box.innerHTML=subjects.length?subjects.map(subject=>{const key=subjectColorKey(subject),value=state.personalization.subjectTeachers[key]||'';return '<label class="teacher-setting-row" data-public-text="text"><span><b data-public-text="subject">'+esc(subject)+'</b><small>Имя преподавателя появится в расписании</small></span><input type="text" data-subject-teacher="'+esc(key)+'" value="'+esc(value)+'" maxlength="120" autocomplete="off" placeholder="ФИО преподавателя" aria-label="Преподаватель: '+esc(subject)+'"></label>';}).join(''):'<p class="muted">Загрузите расписание выбранной группы, чтобы добавить преподавателей.</p>'; }
+function renderScheduleFreshness(){
+ const status=scheduleView();
+ const checked=oldestVerification(currentScheduleDocuments,streamForGroup(state.profile.program,state.profile.group));
+ const delayed=checked!==undefined&&Date.now()-Date.parse(checked)>2*60*60*1000;
+ const parts:string[]=[];
+ if(status==='live'||status==='cache'||status==='partial'){
+   parts.push(checked?`Сверено с ИМО · ${formatInstant(checked,STUDY_TIME_ZONE)} МСК`:'Дата сверки с ИМО недоступна.');
+   if(status==='cache'||(delayed&&status==='live'))parts.push(checked?'Показана последняя подтверждённая версия.':'Показано сохранённое расписание.');
+   if(delayed&&status==='partial')parts.push('Сверка расписания задерживается.');
+   if(status==='partial')parts.push('Расписание может быть неполным.');
+ }
+ for(const id of ['homeFreshness','scheduleFreshness']){
+   const element=$(id);
+   element.hidden=parts.length===0;
+   element.dataset.delayed=String(delayed||status==='cache'||status==='partial');
+   const caption=parts.join(' · ');
+   if(element.dataset.caption!==caption){
+     element.dataset.caption=caption;
+     element.innerHTML=parts.map(part=>`<span>${esc(part)}</span>`).join(' · ');
+   }
+ }
+}
 function renderScheduleUpdateSettings(){
- const status=state.status;
- $('syncLabel').textContent=status==='loading'?'Загрузка расписания…':status==='live'?'Расписание загружено':
+ const status=scheduleView();
+ $('syncLabel').textContent=status==='choose-group'?'Выберите группу':status==='loading'?'Загрузка расписания…':status==='live'?'Расписание загружено':
    status==='cache'?'Показано сохранённое расписание.':status==='partial'?'Расписание может быть неполным.':
-   status==='error'||status==='unavailable'?'Расписание пока недоступно.':'Расписание доступно';
+   status==='unpublished'?'Расписание пока не опубликовано':'Расписание пока недоступно.';
  $('statusDot').className=status==='live'?'ok':status==='cache'||status==='partial'?'cache':status==='loading'?'loading':'bad';
  const profile=historyProfile();
- const checkedAt=readGroupHistory(profile)?.checkedAt;
+ const latestChange=state.profile.group?readGroupHistory(profile)?.batches[0]?.at:undefined;
  const unread=unreadGroupChanges(profile);
- const parts=checkedAt?[`Последняя загрузка · ${formatInstant(checkedAt,state.timezone)}`]:[];
+ const parts=scheduleLoadedAt?[`Загружено на этом устройстве · ${formatInstant(scheduleLoadedAt,STUDY_TIME_ZONE)} МСК`]:[];
+ if(latestChange)parts.push(`Последнее обнаруженное изменение · ${formatInstant(latestChange,STUDY_TIME_ZONE)} МСК`);
  if(unread)parts.push(`Новых изменений: ${unread}`);
  $('scheduleHistory').textContent=parts.join(' · ');
 }
@@ -946,6 +1041,15 @@ function bind(){
  let scheduleSearchFrame=0;
  window.addEventListener('app:language-change',()=>{render();});
  window.addEventListener('app:public-language-ready',()=>{render();if(state.page==='addresses')renderAddresses();});
+ $('setupProgram').addEventListener('change',()=>renderGroupSetup({...chooseGroupValue(),course:1,group:''}));
+ $('setupCourse').addEventListener('change',()=>renderSetupGroups());
+ $('setupGroup').addEventListener('change',()=>{($('confirmGroup') as HTMLButtonElement).disabled=!chooseGroupValue().group;});
+ $('groupSetupForm').addEventListener('submit',event=>{
+   event.preventDefault();
+   const profile=chooseGroupValue();
+   if(groupsFor(profile.program,profile.course).length&&!profile.group)return;
+   void applyAcademicProfile(profile,true);
+ });
  $('preparationForm').addEventListener('submit',event=>{event.preventDefault();const input=$('preparationText') as HTMLInputElement,text=input.value.trim();if(!text)return;try{const current=readPersonalization();state.personalization=updatePersonalization({preparationItems:[...(current.preparationItems??[]),{id:crypto.randomUUID(),...state.profile,date:addDays(todayISO(STUDY_TIME_ZONE),1),text,done:false,createdAt:new Date().toISOString()}]});input.value='';$('preparationNotice').textContent='Добавлено в список на завтра';renderPreparationChecklist();input.focus();}catch(error){$('preparationNotice').textContent=error instanceof Error?error.message:'Не удалось сохранить список.';}});
  document.addEventListener('change',event=>{const input=event.target;if(!(input instanceof HTMLInputElement)||!input.dataset.preparationCheck)return;try{const current=readPersonalization();state.personalization=updatePersonalization({preparationItems:(current.preparationItems??[]).map(x=>x.id===input.dataset.preparationCheck?{...x,done:input.checked}:x)});renderPreparationChecklist();}catch(error){input.checked=!input.checked;$('preparationNotice').textContent=error instanceof Error?error.message:'Не удалось сохранить список.';}});
  $('taskScopeFilter').addEventListener('change',event=>{taskScope=(event.target as HTMLSelectElement).value;renderTasks();});
@@ -971,6 +1075,7 @@ function bind(){
    renderChangeIndicators();renderSchedule();if(state.page==='tomorrow')renderTomorrow();if(inDetail&&detailEvent)openEventDetail(detailEvent);else openDepartureChange(target.dataset.batch||'',Number(target.dataset.index));toast('Изменение отмечено');return;
   }
   if(action==='pick-lesson-color'){openSchedulePalette({slot:target.dataset.slot==='double2'?'double2':'double1'});return;}
+  if(action==='choose-group'){nav('setup',state.personalization.academicProfileConfirmed?state.profile:linkedProfile);return;}
   if(action==='apply-schedule-palette'){applySchedulePalette();return;}
   if(target.dataset.schedulePaletteMode){schedulePaletteMode=target.dataset.schedulePaletteMode==='gradient'?'gradient':'solid';renderSchedulePalette();return;}
   if(target.dataset.accentStyle){profileAccentStyleDraft=target.dataset.accentStyle==='gradient'?'gradient':'solid';if(profileAccentStyleDraft==='solid')profileGradientDraft='';renderProfilePalette();target.focus();return;}
@@ -989,8 +1094,8 @@ function bind(){
   if(target.dataset.materialFavorite){const id=target.dataset.materialFavorite;if(materialFavorites.has(id))materialFavorites.delete(id);else materialFavorites.add(id);try{localStorage.setItem(materialFavoriteKey,JSON.stringify([...materialFavorites]));}catch{toast('Избранное доступно до закрытия приложения: хранилище недоступно','error');}renderResources();return;}
   if(target.dataset.topicSubject){closeAllModals();openTopicLibrary(target.dataset.topicSubject);return;}if(target.hasAttribute('data-topic-more')){topicLibraryLimit+=12;void renderTopicLibrary();return;}if(target.hasAttribute('data-topic-retry')){void renderTopicLibrary();return;}if(target.dataset.page){nav(target.dataset.page);return;}if(target.dataset.homeworkFromEvent){openTaskFromEvent(target.dataset.homeworkFromEvent);return;}if(target.dataset.materialDownload){void downloadUploadedMaterial(target.dataset.materialDownload,false);return;}if(target.dataset.materialOpen){void downloadUploadedMaterial(target.dataset.materialOpen,true);return;}if(target.dataset.scheduleMode){state.scheduleMode=target.dataset.scheduleMode as ScheduleMode;if(state.scheduleMode==='kug')state.view='month';renderSchedule();renderSettings();return;}if(target.dataset.durationAdjust){const card=target.closest<HTMLElement>('.calendar-event');const id=card?.dataset.eventId;const ev=id?state.personal.find(x=>x.id===id):undefined;if(!id||!ev)return;const before=toInput(ev);const delta=Number(target.dataset.durationAdjust);const nextEnd=new Date(Date.parse(ev.endAt)+delta*60000);if(!Number.isFinite(nextEnd.getTime())||nextEnd.getTime()<=Date.parse(ev.startAt)){toast('Длительность не может быть меньше 15 минут','error');return;}try{await updatePersonalEvent(id,{...before,endAt:nextEnd.toISOString()},'single');state.undo={id,before,scope:'single',kind:'update'};await reloadEvents();render();showUndo('Длительность изменена');}catch(error){toast(error instanceof Error?error.message:'Не удалось изменить длительность','error');}return;}if(target.dataset.subjectColorTrigger){openSchedulePalette({subject:target.dataset.subjectColorTrigger});return;}if(target.dataset.avatarPreset){state.avatarPresetDraft=target.dataset.avatarPreset;state.avatarDataDraft='';($('avatarUpload') as HTMLInputElement).value='';renderAvatarEditor();return;}if(target.dataset.materialDelete){const id=target.dataset.materialDelete;if(id.startsWith('file-')){try{await deleteFileMaterial(id);state.fileMaterials=state.fileMaterials.filter(m=>m.id!==id);renderResources();toast('Файл удалён из локальной базы');}catch(error){toast(error instanceof Error?error.message:'Не удалось удалить файл','error');}}else{state.personalization=updatePersonalization({materials:state.personalization.materials.filter(m=>m.id!==id)});renderResources();toast('Ссылка удалена');}return;}if(target.dataset.view){state.view=target.dataset.view as ViewMode;await reloadEvents(true);return;}if(target.dataset.faqCategory){state.faqCategory=target.dataset.faqCategory;renderFaq(state.faqQuery);return;}if(target.dataset.faqOpen){document.getElementById(`faq-${target.dataset.faqOpen}`)?.scrollIntoView({behavior:'smooth',block:'center'});document.getElementById(`faq-${target.dataset.faqOpen}`)?.setAttribute('open','');return;}if(target.dataset.ticket){state.ticketSelected=target.dataset.ticket;await loadTicketDetail(state.ticketSelected);renderSupport();return;}if(target.dataset.openEvent){openEventById(target.dataset.openEvent);return;}
   if(target.dataset.themeChoice){const mode=target.dataset.themeChoice as 'system'|'light'|'dark';applyTheme(mode);state.theme=mode;renderSettings();return;}if(action==='kug-retry'){void loadKugData();return;}if(action==='toggle-practice-import'){localStorage.setItem(practiceImportPreferenceKey(),String(!importsPracticeSchedule()));render();return;}if(action==='import-practices'){openPracticeImporter();return;}if(action==='save-practice-import'){await commitPracticeImport();return;}if(action==='upload-material'){openMaterialUpload();return;}if(action==='save-uploaded-material'){void saveUploadedMaterial();return;}if(action==='toggle-menu'){document.body.classList.toggle('menu-open');return;}if(action==='check-updates'){window.dispatchEvent(new Event('app:check-update'));toast('Проверяем опубликованную версию…');return;}if(action==='theme'){cycleTheme();state.theme=themeMode();renderSettings();return;}if(action==='schedule-week'){state.view='week';state.focusDate=todayISO(STUDY_TIME_ZONE);state.week=mondayOf(state.focusDate);state.scheduleMode='regular';await reloadEvents(true);return;}if(action==='today'){state.focusDate=todayISO(STUDY_TIME_ZONE);state.week=mondayOf(state.focusDate);await reloadEvents(true);if(target.hasAttribute('data-mobile-period'))$('scheduleRoot').scrollIntoView({block:'start',behavior:'instant'});return;}if(action==='prev-period'||action==='next-period'){state.focusDate=shiftCalendarPeriod(state.focusDate,state.view,action==='next-period'?1:-1);state.week=mondayOf(state.focusDate);await reloadEvents(true);if(target.hasAttribute('data-mobile-period'))$('scheduleRoot').scrollIntoView({block:'start',behavior:'instant'});return;}if(action==='refresh-data'){clearScheduleMemory();await reloadEvents();render();return;}if(action==='new-event'){fillEventModal(undefined,target.dataset.jumpDate);return;}if(action==='save-event'){await saveEvent();return;}if(action==='close-modal'){closeAllModals();return;}if(action==='profile'){document.body.classList.remove('menu-open');openProfileModal();return;}if(action==='save-profile'){await saveProfile();return;}if(action==='add-task'){openTask();return;}if(action==='close-task'){closeModal('taskModal');return;}if(action==='save-task'){await saveTask();return;}if(action==='new-material'){openMaterial();return;}if(action==='save-material'){saveMaterial();return;}if(action==='show-all-tasks'){taskScope='all';renderTasks();return;}if(action==='reset-task-filters'){state.taskSearch='';state.taskFilterStatus='all';state.taskFilterSubject='all';taskDueScope='all';($('taskDueFilter') as HTMLSelectElement).value='all';($('taskSearch') as HTMLInputElement).value='';($('taskStatusFilter') as HTMLSelectElement).value='all';renderTasks();return;}if(action==='share-week'){await shareLink();return;}if(action==='export-ics'){exportICS();return;}if(action==='print-schedule'){window.print();return;}if(action==='undo'){await undo();return;}if(action==='edit-opened'){const e=state.personal.find(x=>x.id===state.editingId);closeModal('eventDetailModal');if(e)fillEventModal(e);return;}if(action==='delete-opened'){const id=state.editingId;closeModal('eventDetailModal');await deleteSelected(id);return;}
-  if(target.dataset.pickProgram){state.profile.program=target.dataset.pickProgram as ProgramCode;state.profile.course=1;state.profile.group=groupsFor(state.profile.program,1)[0]??'';localStorage.setItem('almazov.profile',JSON.stringify(state.profile));setAcademicProfile(state.profile);state.focusDate=todayISO(STUDY_TIME_ZONE);state.week=mondayOf(state.focusDate);clearScheduleMemory();nav('schedule');await reloadEvents();render();return;}
-  if(target.dataset.taskDelete){if(!confirm(translateText('Удалить задание? Его текст и вложение будут удалены с этого устройства.')))return;try{const old=readTasks().find(t=>t.id===target.dataset.taskDelete);removeTask(target.dataset.taskDelete);if(old?.attachmentId&&!readTasks().some(t=>t.attachmentId===old.attachmentId))void deleteTaskFile(old.attachmentId).catch(()=>{});refreshTaskViews();}catch(error){toast(error instanceof Error?error.message:'Не удалось удалить задание','error');}return;}if(target.dataset.taskToggle){try{const tt=readTasks().find(x=>x.id===target.dataset.taskToggle);if(tt)updateTask(tt.id,{status:taskIsDone(tt)?'todo':'done'});refreshTaskViews();}catch(error){toast(error instanceof Error?error.message:'Не удалось сохранить статус','error');}return;}if(target.dataset.taskAttachment){await downloadTaskAttachment(target.dataset.taskAttachment);return;}if(target.dataset.jumpDate){state.focusDate=target.dataset.jumpDate;state.week=mondayOf(state.focusDate);state.view='day';await reloadEvents(true);$('scheduleRoot').scrollIntoView({block:'start',behavior:'instant'});return;}
+  if(target.dataset.pickProgram){nav('setup',{program:target.dataset.pickProgram as ProgramCode,course:1,group:''});return;}
+  if(target.dataset.taskDelete){if(!confirm(translateText('Удалить задание? Его текст и вложение будут удалены с этого устройства.')))return;try{const old=readTasks().find(t=>t.id===target.dataset.taskDelete);removeTask(target.dataset.taskDelete);if(old?.attachmentId&&!readTasks().some(t=>t.attachmentId===old.attachmentId))void deleteTaskFile(old.attachmentId).catch(()=>{});refreshTaskViews();}catch(error){toast(error instanceof Error?error.message:'Не удалось удалить задание','error');}return;}if(target.dataset.taskToggle){try{const tt=readTasks().find(x=>x.id===target.dataset.taskToggle);if(tt)updateTask(tt.id,{status:taskIsDone(tt)?'todo':'done'});refreshTaskViews();}catch(error){toast(error instanceof Error?error.message:'Не удалось сохранить статус','error');}return;}if(target.dataset.taskAttachment){await downloadTaskAttachment(target.dataset.taskAttachment);return;}if(target.dataset.jumpDate){state.focusDate=target.dataset.jumpDate;state.week=mondayOf(state.focusDate);state.view='day';if(state.page!=='schedule')nav('schedule');await reloadEvents(true);$('scheduleRoot').scrollIntoView({block:'start',behavior:'instant'});return;}
  });
  const uploadInput=$('fileMaterialInput') as HTMLInputElement;uploadInput.addEventListener('change',()=>updateSelectedFile(uploadInput.files?.[0]));
  const practiceInput=$('practiceImportFile') as HTMLInputElement;practiceInput.addEventListener('change',()=>void previewPracticeImport(practiceInput.files?.[0]));
@@ -1014,7 +1119,39 @@ function bind(){
  document.addEventListener('dragover',e=>{const t=(e.target as HTMLElement).closest<HTMLElement>('[data-drop-date]');if(t)e.preventDefault();});
  document.addEventListener('drop',async e=>{const t=(e.target as HTMLElement).closest<HTMLElement>('[data-drop-date]');if(!t)return;e.preventDefault();const id=e.dataTransfer?.getData('text/event-id');if(!id)return;const ev=state.personal.find(x=>x.id===id);if(!ev)return;const old=toInput(ev);const date=t.dataset.dropDate!;const startInput=localDateTimeInput(ev.startAt,ev.timeZone);const endInput=localDateTimeInput(ev.endAt,ev.timeZone);const ns=localDateTimeToUtc(`${date}T${startInput.slice(11)}`,ev.timeZone),ne=localDateTimeToUtc(`${date}T${endInput.slice(11)}`,ev.timeZone);const next={...old,startAt:ns,endAt:ne};try{await updatePersonalEvent(id,next,'single');state.undo={id,before:old,scope:'single',kind:'update'};await reloadEvents();render();showUndo('Событие перенесено');}catch(error){toast(error instanceof Error?error.message:'Не удалось перенести событие','error');}});
 }
-async function applySelectProfile(resetGroup=false){const p=$('programSelect') as HTMLSelectElement,c=$('courseSelect') as HTMLSelectElement,g=$('groupSelect') as HTMLSelectElement;state.profile={program:p.value as ProgramCode,course:Number(c.value) as Course,group:resetGroup?'':g.value||''};ensureProfile();localStorage.setItem('almazov.profile',JSON.stringify(state.profile));setAcademicProfile(state.profile);state.focusDate=todayISO(STUDY_TIME_ZONE);state.week=mondayOf(state.focusDate);state.events=[];state.status='loading';clearScheduleMemory();render();await reloadEvents();await refreshUploadedMaterials();await refreshHomePersonal();render();}
+async function applySelectProfile(resetGroup=false){
+ const program=($('programSelect') as HTMLSelectElement).value as ProgramCode;
+ const course=Number(($('courseSelect') as HTMLSelectElement).value) as Course;
+ const group=resetGroup?'':($('groupSelect') as HTMLSelectElement).value;
+ const profile={program,course,group};
+ if(!group&&groupsFor(program,course).length){nav('setup',profile);return;}
+ await applyAcademicProfile(profile);
+}
+async function applyAcademicProfile(profile:UserProfile,openSchedule=false){
+ try{setAcademicProfile(profile);}catch{
+   const message='Не удалось сохранить выбор группы. Проверьте настройки хранилища браузера.';
+   if(state.page==='setup')$('setupError').textContent=message;else toast(message,'error');
+   renderProfileOptions();
+   return;
+ }
+ try{localStorage.setItem('almazov.profile',JSON.stringify(profile));}catch{/* the centralized profile is saved */}
+ state.profile=profile;
+ state.personalization=readPersonalization();
+ const url=new URL(location.href);
+ for(const key of ['program','course','group'])url.searchParams.delete(key);
+ if(openSchedule)url.searchParams.set('page','schedule');
+ if(url.href!==location.href)history.replaceState(history.state,'',url);
+ state.focusDate=todayISO(STUDY_TIME_ZONE);
+ state.week=mondayOf(state.focusDate);
+ state.events=[];state.official=[];state.weeklyBlocks=[];state.importedPractices=[];state.importedPracticeCount=0;state.coverage=null;
+ currentScheduleDocuments=[];currentScheduleIssues=[];scheduleLoadedAt=undefined;
+ state.status='loading';
+ clearScheduleMemory();
+ if(openSchedule)nav('schedule');else render();
+ await reloadEvents();
+ await Promise.all([refreshUploadedMaterials(),refreshHomePersonal()]);
+ render();
+}
 async function shareLink(){const url=new URL(location.href);url.search='';url.searchParams.set('page','schedule');url.searchParams.set('program',state.profile.program);url.searchParams.set('course',String(state.profile.course));if(state.profile.group)url.searchParams.set('group',state.profile.group);try{await navigator.clipboard.writeText(url.toString());toast('Ссылка скопирована');}catch{toast(url.toString());}}
 function exportICS(){const events=getDisplayEvents();const tz=state.timezone;const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Almazov Schedule Hub//RU','CALSCALE:GREGORIAN'];for(const e of events){const start=new Date(e.startAt).toISOString().replaceAll('-','').replaceAll(':','').replace(/\.\d{3}Z$/,'Z');const end=new Date(e.endAt).toISOString().replaceAll('-','').replaceAll(':','').replace(/\.\d{3}Z$/,'Z');lines.push('BEGIN:VEVENT',`UID:${escapeICS(e.id)}@almazov-hub`,e.assessment?.start===null?`DTSTART;VALUE=DATE:${e.assessment.date.replaceAll('-','')}`:`DTSTART:${start}`);if(!e.assessment)lines.push(`DTEND:${end}`);lines.push(`SUMMARY:${escapeICS(String(e.title??(('subject' in e)?e.subject:'')))}`,`DESCRIPTION:${escapeICS(e.description??'')}`,`LOCATION:${escapeICS(e.location??'')}`,'END:VEVENT');}lines.push('END:VCALENDAR');const blob=new Blob([lines.join('\r\n')],{type:'text/calendar;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`almazov-${state.profile.group||'group'}-${state.focusDate}-${tz.replaceAll('/','_')}.ics`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 function escapeICS(v:string){return v.replace(/([,;\\])/g,'\\$1').replace(/\n/g,'\\n');}

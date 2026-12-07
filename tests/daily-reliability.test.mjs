@@ -55,19 +55,24 @@ test('startup opens the shell while schedule requests wait and offers retry if s
   const handlers={},timers=[],children=[];let removed=false,reloads=0;
   const app={inert:false};const status={},note={parentElement:{append:node=>children.push(node)}};
   const splash={classList:{add(){}},remove(){removed=true;},append:node=>children.push(node)};
-  const nodes={appSplash:splash,splashStatus:status,splashNote:note};
+  const notice={hidden:true};
+  const nodes={appSplash:splash,splashStatus:status,splashNote:note,releaseNotice:notice};
   runInNewContext(startup+';initStartupNotice();',{
    document:{getElementById:id=>nodes[id],querySelector:()=>app,createElement:()=>({addEventListener(name,fn){this[name]=fn;}})},
-   window:{addEventListener:(name,fn)=>handlers[name]=fn,location:{reload(){reloads++;}}},
-   performance:{now:()=>0},localStorage:{getItem:()=>null},BUILD_ID:'test',
+   window:{addEventListener:(name,fn)=>{(handlers[name]??=[]).push(fn);},location:{reload(){reloads++;}}},
+   performance:{now:()=>0},localStorage:{getItem:()=>null},sessionStorage:{getItem:()=>null},BUILD_ID:'test',
    setInterval:()=>1,clearInterval(){},
    setTimeout:(fn,delay)=>{const row={fn,delay,cancelled:false};timers.push(row);return row;},
    clearTimeout:row=>{row.cancelled=true;}
   });
-  return {handlers,timers,children,app,status,get removed(){return removed;},get reloads(){return reloads;}};
+  return {handlers,timers,children,app,status,notice,get removed(){return removed;},get reloads(){return reloads;}};
  }
  const shell=launch();assert.equal(shell.app.inert,true);
- shell.handlers['app:shell-ready']();
+ for(const handle of shell.handlers['app:shell-ready'])handle({detail:{existingProfile:false}});
+ assert.equal(shell.notice.hidden,true);
+ const existing=launch();
+ for(const handle of existing.handlers['app:shell-ready'])handle({detail:{existingProfile:true}});
+ assert.equal(existing.notice.hidden,false);
  assert.equal(shell.timers.find(t=>t.delay===8000).cancelled,true);
  for(let i=0;i<shell.timers.length;i++){const t=shell.timers[i];if(!t.cancelled)t.fn();}
  assert.equal(shell.app.inert,false);assert.equal(shell.removed,true);
