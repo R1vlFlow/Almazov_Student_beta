@@ -18,6 +18,8 @@ concurrency:
 jobs:
   sync-build:
     runs-on: ubuntu-latest
+    outputs:
+      publication_allowed: ${{ steps.official-sync.outputs.publication_allowed }}
     env:
       SCHEDULE_ENGINE_VERSION: '4.9.0-rc.1'
       RELEASE_COURSE_SCOPE: 'all'
@@ -42,8 +44,10 @@ jobs:
       - name: Verify schedule engine metadata
         run: python scripts/verify_engine_version.py
       - name: Synchronize official sources for the all-course release and run its strict gate
-        run: npm run sync:official
+        id: official-sync
+        run: npm run sync:official ${{ github.event_name == 'schedule' && '-- --scheduled' || '' }}
       - name: Release QA and minified production build
+        if: steps.official-sync.outputs.publication_allowed == 'true'
         run: npm run qa
         env:
           REQUIRE_MINIFICATION: "1"
@@ -64,6 +68,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Commit validated official data
+        if: steps.official-sync.outputs.publication_allowed == 'true'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -71,12 +76,16 @@ jobs:
           git diff --cached --quiet || git commit -m 'chore: refresh verified official schedules'
           git push
       - run: touch dist/.nojekyll
+        if: steps.official-sync.outputs.publication_allowed == 'true'
       - uses: actions/configure-pages@v5
+        if: steps.official-sync.outputs.publication_allowed == 'true'
       - id: pages-artifact
+        if: steps.official-sync.outputs.publication_allowed == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
       - name: Wait until the uploaded Pages artifact is visible
+        if: steps.official-sync.outputs.publication_allowed == 'true'
         timeout-minutes: 3
         uses: actions/github-script@v8
         env:
@@ -90,6 +99,7 @@ jobs:
 
   deploy:
     needs: sync-build
+    if: needs.sync-build.outputs.publication_allowed == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
