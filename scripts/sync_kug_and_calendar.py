@@ -34,6 +34,10 @@ WEEK_RE = re.compile(r'(?<!\d)(\d{1,2})\s+(\d{2}\.\d{2}\.\d{4})\s*[-–—]\s*(\
 SYNC_DIAGNOSTICS = {'rawPdfBytesDownloaded': 0, 'officialPdfSha256Verified': 0}
 
 
+class OfficialHubUnavailable(RuntimeError):
+    """A connection problem before any official document could be discovered."""
+
+
 def resolve_kug(sess, links, program, course):
     matching = [link for link in links if link.kind == 'kug'
                 and link.program in (None, program) and link.course in (None, course)]
@@ -295,7 +299,12 @@ def record_discovery(links, calendars, checked_at):
 def main() -> int:
     sess = session()
     checked_at = dt.datetime.now(dt.timezone.utc).isoformat()
-    links = read_document_links(sess)
+    try:
+        links = read_document_links(sess)
+    except (requests.Timeout, requests.ConnectionError) as error:
+        if isinstance(error, (requests.exceptions.SSLError, requests.exceptions.ProxyError)):
+            raise
+        raise OfficialHubUnavailable(str(error)) from error
     calendars = discover_calendars(sess, links)
     record_discovery(links, calendars, checked_at)
     if SUPPORTED_ACADEMIC_YEAR not in calendars:
@@ -347,12 +356,16 @@ def main() -> int:
 def write_sync_failure_diagnostic(error: Exception) -> dict:
     """Record a failed live-sync attempt without promoting or replacing cached data."""
     attempted_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    temporary_hub_outage = isinstance(error, OfficialHubUnavailable)
+    if temporary_hub_outage and error.__cause__ is not None:
+        error = error.__cause__
     message = f'{type(error).__name__}: {error}'
     lower = message.casefold()
-    discovery_failed = ('/about_institute/programm/specialist_programme/student/' in lower
+    discovery_failed = (temporary_hub_outage
+                        or '/about_institute/programm/specialist_programme/student/' in lower
                         or 'name-resolution' in lower
                         or 'failed to resolve' in lower)
-    network_failure = any(token in lower for token in (
+    network_failure = temporary_hub_outage or any(token in lower for token in (
         'nameresolutionerror', 'name-resolution', 'failed to resolve',
         'temporary failure in name resolution', 'connectionerror', 'timed out',
         'connection refused', 'network is unreachable'))
@@ -368,6 +381,7 @@ def write_sync_failure_diagnostic(error: Exception) -> dict:
         'status': 'failed',
         'stage': stage,
         'networkFailure': network_failure,
+        'temporaryHubOutage': temporary_hub_outage,
         'exceptionType': type(error).__name__,
         'error': str(error),
         'officialSource': PAGE,
