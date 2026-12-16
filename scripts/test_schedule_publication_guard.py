@@ -96,6 +96,24 @@ with TemporaryDirectory(prefix='publication-test-') as directory:
     write(root, ld, {'courses': {'5': original}})
     baseline = {rel: (root / rel).read_bytes() for rel in OUTPUTS}
     report = root / 'reports' / 'schedule-publication-audit.json'
+    github_output = root / 'github-output'
+
+    def hub_unavailable(script, stage, _):
+        assert script == STEPS[0], 'Do not run downstream jobs during an outage'
+        write(stage, status, {'status': 'local-recovery'})
+        write(stage, 'reports/live-sync-attempt-latest.json', {
+            'stage': 'official-hub-discovery', 'temporaryHubOutage': True,
+            'rawPdfBytesDownloaded': False, 'publicationAllowed': False,
+        })
+        raise subprocess.CalledProcessError(1, script)
+
+    assert synchronize(root, hub_unavailable, scheduled=True, github_output=github_output) == 0
+    assert read_json(report)['status'] == 'deferred'
+    assert github_output.read_text().splitlines() == ['publication_allowed=false']
+    assert all((root / rel).read_bytes() == data for rel, data in baseline.items())
+    assert synchronize(root, hub_unavailable, github_output=github_output) == 1
+    assert read_json(report)['status'] == 'held'
+    assert github_output.read_text().splitlines()[-1] == 'publication_allowed=false'
 
     def partial_failure(script, stage, _):
         if script == STEPS[0]:
@@ -103,9 +121,10 @@ with TemporaryDirectory(prefix='publication-test-') as directory:
         if script == STEPS[1]:
             raise subprocess.CalledProcessError(1, script)
 
-    assert synchronize(root, partial_failure) == 1
+    assert synchronize(root, partial_failure, scheduled=True, github_output=github_output) == 1
     assert all((root / rel).read_bytes() == data for rel, data in baseline.items())
     assert read_json(report)['stage'] == STEPS[1]
+    assert github_output.read_text().splitlines()[-1] == 'publication_allowed=false'
 
     def suspicious(script, stage, _):
         if script == STEPS[0]:
@@ -114,7 +133,7 @@ with TemporaryDirectory(prefix='publication-test-') as directory:
         if script == STEPS[1]:
             write(stage, ld, {'courses': {'5': {'events': []}}})
 
-    assert synchronize(root, suspicious) == 1
+    assert synchronize(root, suspicious, scheduled=True, github_output=github_output) == 1
     assert all((root / rel).read_bytes() == data for rel, data in baseline.items())
     assert {item['scope'] for item in read_json(report)['checks']} == {'class/31.05.01/5', 'kug/31.05.01/5'}
 
@@ -126,8 +145,9 @@ with TemporaryDirectory(prefix='publication-test-') as directory:
             write(stage, ld, {'courses': {'5': fresh}})
             write(stage, status, {'changed': True})
 
-    assert synchronize(root, safe_change) == 0
+    assert synchronize(root, safe_change, scheduled=True, github_output=github_output) == 0
     assert read_json(report)['status'] == 'accepted'
+    assert github_output.read_text().splitlines()[-1] == 'publication_allowed=true'
     assert read_json(root / status)['changed']
     assert read_json(root / ld)['courses']['5']['events'][0]['location'] == 'ИМО, ауд. 112'
     assert not list(root.glob('.official-sync-*'))

@@ -1,4 +1,5 @@
 """Build candidates in isolation and promote them only after both release gates pass."""
+import argparse
 from datetime import datetime, timezone
 import json
 import os
@@ -64,7 +65,19 @@ def promote(root, stage, baseline):
         raise
 
 
-def synchronize(root=ROOT, execute=run_step):
+def is_temporary_hub_outage(stage):
+    try:
+        diagnostic = json.loads((stage / 'reports' / DIAGNOSTICS[0]).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return False
+    return (isinstance(diagnostic, dict)
+            and diagnostic.get('stage') == 'official-hub-discovery'
+            and diagnostic.get('temporaryHubOutage') is True
+            and diagnostic.get('rawPdfBytesDownloaded') is False
+            and diagnostic.get('publicationAllowed') is False)
+
+
+def synchronize(root=ROOT, execute=run_step, *, scheduled=False, github_output=None):
     reports = root / 'reports'
     reports.mkdir(exist_ok=True)
     report = {'checkedAt': datetime.now(timezone.utc).isoformat(), 'status': 'held', 'checks': []}
@@ -93,6 +106,9 @@ def synchronize(root=ROOT, execute=run_step):
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             report['stage'] = phase
             report['error'] = str(error)
+            if (scheduled and phase == STEPS[0] and isinstance(error, subprocess.CalledProcessError)
+                    and is_temporary_hub_outage(stage)):
+                report['status'] = 'deferred'
         finally:
             for name in DIAGNOSTICS:
                 candidate_report = stage / 'reports' / name
@@ -101,7 +117,15 @@ def synchronize(root=ROOT, execute=run_step):
             report_path = stage / 'schedule-publication-audit.json'
             report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
             report_path.replace(reports / report_path.name)
-    if report['status'] != 'accepted':
+    accepted = report['status'] == 'accepted'
+    if github_output:
+        with Path(github_output).open('a', encoding='utf-8') as output:
+            output.write(f'publication_allowed={str(accepted).lower()}\n')
+    if report['status'] == 'deferred':
+        print('::warning title=Official schedule sync deferred::Official student hub is temporarily unavailable. '
+              'The last verified timetable stays online. The next scheduled run will retry.')
+        return 0
+    if not accepted:
         print(f'SCHEDULE_PUBLICATION_HELD [{report["stage"]}]: {report["error"]}', file=sys.stderr)
         return 1
     print('SCHEDULE_PUBLICATION_ACCEPTED: verified candidate promoted')
@@ -109,4 +133,8 @@ def synchronize(root=ROOT, execute=run_step):
 
 
 if __name__ == '__main__':
-    raise SystemExit(synchronize())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--scheduled', action='store_true',
+                        help='Defer temporary official hub connection failures without publishing.')
+    args = parser.parse_args()
+    raise SystemExit(synchronize(scheduled=args.scheduled, github_output=os.environ.get('GITHUB_OUTPUT')))
