@@ -33,6 +33,16 @@ if "cron: '17 */2 * * *'" not in text:
 if 'needs: cadence' in text or 'refresh_due' in text:
     raise SystemExit('WORKFLOW CONTRACT FAILED: a delayed cron trigger must still run the source sync')
 
+if "github.event_name == 'schedule' && '-- --scheduled'" not in text:
+    raise SystemExit('WORKFLOW CONTRACT FAILED: only the scheduler may defer a source outage')
+publish_gate = "if: steps.official-sync.outputs.publication_allowed == 'true'"
+for step in ('Release QA and minified production build', 'Commit validated official data',
+             'Wait until the uploaded Pages artifact is visible'):
+    if f'- name: {step}\n        {publish_gate}' not in text:
+        raise SystemExit(f'WORKFLOW CONTRACT FAILED: {step} requires verified data')
+if (f'- id: pages-artifact\n        {publish_gate}' not in text
+        or "if: needs.sync-build.outputs.publication_allowed == 'true'" not in text):
+    raise SystemExit('WORKFLOW CONTRACT FAILED: a deferred run must not upload or deploy Pages')
 
 required_sync = [
     'scripts/sync_kug_and_calendar.py',
@@ -54,7 +64,8 @@ if sync_driver.rindex('core_reviews(root, stage)') >= sync_driver.rindex('promot
 required_qa = [
     'scripts/validate_generated_index.py',
     'scripts/validate_schedule_data.py',
-    'scripts/verify_workflow_contract.py'
+    'scripts/verify_workflow_contract.py', 'scripts/test_sync_failure_diagnostic.py',
+    'scripts/test_schedule_publication_guard.py',
 ]
 for needle in required_qa:
     if needle not in qa:
